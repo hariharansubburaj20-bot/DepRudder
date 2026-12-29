@@ -1,6 +1,10 @@
-# DevSkipper changelog
+# DepRudder changelog
 
 ## Unreleased
+
+- DevSkipper is now DepRudder. The new `deprudder` command and the existing `devskipper` alias share the same workflow state.
+- Read `deprudder.yaml` and `DEPRUDDER_*` settings first. Existing setup files and workspace credentials still work.
+- New packages use the DepRudder name. Published DevSkipper releases retain their original filenames and version banners.
 
 ## 0.5.0 - 2026-12-21
 

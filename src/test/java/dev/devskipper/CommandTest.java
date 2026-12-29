@@ -19,6 +19,26 @@ class CommandTest {
         return text.toString();
     }
 
+    @Test void brandedCommandsAndLegacySetupUseOneCompatibleWorkflow() throws Exception {
+        assertTrue(run(0,"--help").contains("deprudder init --details"));
+        assertTrue(run(0,"--version").startsWith("DepRudder "));
+        Files.writeString(dir.resolve("compose.yaml"),"services: {api: {image: app}, worker: {image: app}}");
+        var legacy=Files.writeString(dir.resolve("devskipper.yaml"),"version: 1\ntarget: api\n");
+        assertTrue(run(0,"setup","--dry-run").contains("DepRudder  /  Setup  /  api"));
+        var current=Files.writeString(dir.resolve("deprudder.yaml"),"version: 1\ntarget: worker\n");
+        assertTrue(run(0,"setup","--dry-run").contains("DepRudder  /  Setup  /  worker"));
+        Files.writeString(current,"version: 2\ntarget: worker\n");
+        assertTrue(run(1,"setup","--dry-run").contains("deprudder.yaml"));
+        assertEquals("version: 1\ntarget: api\n",Files.readString(legacy));
+    }
+
+    @Test void redactBothGenerationsOfWorkspaceKeysBeforeReadingCompose() {
+        var env = new HashMap<>(Map.of("DEPRUDDER_SYNC_KEY","write", "APPLICATION_MODE","unrelated",
+                "DePRudder_BASELINE_KEY","read", "DEVSKIPPER_SYNC_KEY","old-write", "DEVSKIPPER_BASELINE_KEY","old-read"));
+        CloudSettings.removeKeys(env);
+        assertEquals(Map.of("APPLICATION_MODE","unrelated"),env);
+    }
+
     @Test void jsonAndTextKeepSecretsOutOfOutput() throws Exception {
         Files.writeString(dir.resolve("compose.yml"), """
             name: demo

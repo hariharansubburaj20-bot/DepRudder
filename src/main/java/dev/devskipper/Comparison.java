@@ -17,7 +17,7 @@ final class Comparison {
     record Difference(String service,String field,String baseline,String local,String priority,String guidance) {}
     record Result(int comparedServices, List<Difference> differences, List<String> unknown) {
         void print(ConsoleView out) {
-            out.line("\n  DevSkipper  /  Compare  /  "+comparedServices+" services");
+            out.line("\n  DepRudder  /  Compare  /  "+comparedServices+" services");
             if (!differences.isEmpty()) {
                 List<List<String>> rows=new ArrayList<>();
                 rows.add(List.of("PRIORITY","SERVICE","FIELD","BASELINE","LOCAL"));
@@ -38,7 +38,7 @@ final class Comparison {
     static CloudSync.Capture fetch(String origin,String token) {
         URI url=CloudSync.endpoint(origin).resolve("/api/baseline");
         if (token==null || !token.matches("dbs_[A-Za-z0-9_-]{43}"))
-            throw new Problem("Generate a read-only baseline key in Compare. Use DEVSKIPPER_BASELINE_KEY for automation.");
+            throw new Problem("Generate a read-only baseline key in Compare. Use DEPRUDDER_BASELINE_KEY for automation.");
         try(var http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
                 .followRedirects(HttpClient.Redirect.NEVER).build()) {
             var req=HttpRequest.newBuilder(url).GET().timeout(Duration.ofSeconds(20))
@@ -86,7 +86,7 @@ final class Comparison {
         } catch (IOException | NullPointerException | IllegalArgumentException e) {throw invalid();}
     }
 
-    private static Problem invalid() {return new Problem("Invalid baseline. Use an exported DevSkipper snapshot or sync preview.");}
+    private static Problem invalid() {return new Problem("Invalid baseline. Use an exported DepRudder snapshot or sync preview.");}
 
     private final List<Difference> changes=new ArrayList<>();
     private final List<String> unknown=new ArrayList<>();
@@ -108,7 +108,7 @@ final class Comparison {
             boolean migration=field.equals("migration");
             result.add("project",migration?"Flyway files":field,ref,here,true,migration?
                     "Compare versioned SQL files in the checkout. Verify applied migrations separately.":
-                    "Select the baseline toolchain, then run devskipper doctor --tools-only.");
+                    "Select the baseline toolchain, then run deprudder doctor --tools-only.");
         }
         int compared=0;
         for (var a:baseline.services()) {
@@ -121,14 +121,14 @@ final class Comparison {
             compared++;
             result.add(name,"Runtime",a.kind(),b.kind(),true,"Check the selected image or build context.");
             result.add(name,"Version",a.version(),b.version(),false,"Compare image tags and compatibility before changing the version.");
-            result.add(name,"Ports",sorted(a.ports()),sorted(b.ports()),false,"Check client URLs and run devskipper doctor "+name+".");
-            result.add(name,"Dependencies",sorted(a.deps()),sorted(b.deps()),true,"Review depends_on and run devskipper plan "+name+".");
+            result.add(name,"Ports",sorted(a.ports()),sorted(b.ports()),false,"Check client URLs and run deprudder doctor "+name+".");
+            result.add(name,"Dependencies",sorted(a.deps()),sorted(b.deps()),true,"Review depends_on and run deprudder plan "+name+".");
             result.add(name,"Health check",a.check(),b.check(),a.check(),"Check the health probe and readiness conditions.");
             result.add(name,"Missing variables",a.missing(),b.missing(),b.missing()>a.missing(),
-                    "Run devskipper doctor "+name+" locally to see variable names.");
+                    "Run deprudder doctor "+name+" locally to see variable names.");
             if (a.state().equals("unknown") || b.state().equals("unknown")) result.unknown.add(name+" health");
             else result.add(name,"State",a.state(),b.state(),Set.of("unhealthy","stopped").contains(b.state()),
-                    "Review devskipper logs "+name+" --tail 50 before restarting.");
+                    "Review deprudder logs "+name+" --tail 50 before restarting.");
         }
         for (String name:local.keySet()) result.add(name,"Service","absent","present",false,"Review profiles and Compose overrides.");
         result.changes.sort(Comparator.comparing(Difference::priority).thenComparing(Difference::service));

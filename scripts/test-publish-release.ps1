@@ -35,7 +35,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 Push-Location $work
 try {
     New-Item -ItemType Directory -Path $payload | Out-Null
-    foreach ($name in @('devskipper-1.2.3.jar', 'DevSkipper-1.2.3-windows-x64.zip')) {
+    foreach ($name in @('deprudder-1.2.3.jar', 'DepRudder-1.2.3-windows-x64.zip')) {
         Set-Content -LiteralPath "$payload/$name" -Value $name
         $hash = (Get-FileHash -LiteralPath "$payload/$name").Hash.ToLowerInvariant()
         Add-Content -LiteralPath "$payload/SHA256SUMS" -Value "$hash  $name"

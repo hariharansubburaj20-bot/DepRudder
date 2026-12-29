@@ -10,7 +10,7 @@ if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9
 $version = $Matches[1]
 $preview = $tag.EndsWith('-verify')
 $dir = "dist/v$version"
-$artifacts = @("devskipper-$version.jar", "DevSkipper-$version-windows-x64.zip", 'SHA256SUMS')
+$artifacts = @("deprudder-$version.jar", "DepRudder-$version-windows-x64.zip", 'SHA256SUMS')
 $paths = @($artifacts | ForEach-Object { Join-Path $dir $_ })
 $expected = @{}
 foreach ($file in $artifacts) {
@@ -28,7 +28,7 @@ function Assert-TagCommit {
 
 Assert-TagCommit
 # A temporary draft keeps partial uploads out of public downloads.
-gh release create $tag --repo $repo --verify-tag --draft --title "DevSkipper $tag" --notes-file "$dir/release-notes.md" @paths
+gh release create $tag --repo $repo --verify-tag --draft --title "DepRudder $tag" --notes-file "$dir/release-notes.md" @paths
 $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
 $draft = @($releases | Where-Object { $_.tag_name -ceq $tag -and $_.draft })
 if ($draft.Count -ne 1 -or $draft[0].assets.Count -ne $artifacts.Count) {

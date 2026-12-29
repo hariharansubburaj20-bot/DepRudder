@@ -1,4 +1,5 @@
 * text=auto
+deprudder text eol=lf
 devskipper text eol=lf
 mvnw text eol=lf
 *.cmd text eol=crlf

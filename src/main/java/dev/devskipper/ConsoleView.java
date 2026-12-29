@@ -23,7 +23,7 @@ final class ConsoleView {
 
     void header(ProjectFile file, Project project, String label) {
         out.println();
-        out.println("  " + style("1;36", "DevSkipper") + "  " + style("1", safe(project.name()))
+        out.println("  " + style("1;36", "DepRudder") + "  " + style("1", safe(project.name()))
                 + "  /  " + safe(String.join(" + ", file.files().stream().map(p -> p.getFileName().toString()).toList())) + "  /  " + label);
         out.println();
         for (String notice : project.notices()) line("  Note  " + notice);
@@ -76,7 +76,7 @@ final class ConsoleView {
                 if (s.actuator()) line("    Actuator     dependency found, check /actuator/health");
             }
         }
-        line("\n  Next  devskipper plan " + order.getLast());
+        line("\n  Next  deprudder plan " + order.getLast());
     }
 
     private void keys(List<String> values) {
@@ -116,7 +116,7 @@ final class ConsoleView {
             var item = current.get(name);
             String state = item == null ? "absent" : item.state();
             String health = item == null || !item.active() || item.health().isBlank() ? "-" : item.health();
-            String owner = item == null || !item.active() ? "-" : item.sameRun(owned.get(name)) ? "DevSkipper" : "external";
+            String owner = item == null || !item.active() ? "-" : item.sameRun(owned.get(name)) ? "DepRudder" : "external";
             rows.add(List.of(name, state, health, state.equals("exited") ? String.valueOf(item.exitCode()) : "-",
                     owner, join(p.service(name).ports())));
         }

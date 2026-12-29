@@ -28,34 +28,36 @@ try {
 
     & .\mvnw.cmd -B -ntp clean verify
     if ($LASTEXITCODE -ne 0) { throw 'Tests or packaging failed.' }
-    $jarVersion = & "$Jdk\bin\java.exe" -jar target\devskipper.jar --version
-    if ($LASTEXITCODE -ne 0 -or $jarVersion -cne "DevSkipper $version") { throw 'Packaged JAR version mismatch.' }
+    $jarVersion = & "$Jdk\bin\java.exe" -jar target\deprudder.jar --version
+    if ($LASTEXITCODE -ne 0 -or $jarVersion -cne "DepRudder $version") { throw 'Packaged JAR version mismatch.' }
 
     $staging = Join-Path $root 'target\windows-package'
-    $bundle = Join-Path $staging 'DevSkipper'
+    $bundle = Join-Path $staging 'DepRudder'
     $inputDir = Join-Path $root 'target\windows-input'
     New-Item -ItemType Directory -Path $inputDir -Force | Out-Null
-    Copy-Item -LiteralPath 'target\devskipper.jar' -Destination $inputDir
-    & "$Jdk\bin\jpackage.exe" --type app-image --name DevSkipper --app-version $version --win-console --input $inputDir --dest $staging --main-jar devskipper.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.net.http,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs'
+    Copy-Item -LiteralPath 'target\deprudder.jar' -Destination $inputDir
+    $legacy = Join-Path $root 'target\legacy-launcher.properties'
+    Set-Content -LiteralPath $legacy -Value 'win-console=true' -Encoding ascii
+    & "$Jdk\bin\jpackage.exe" --type app-image --name DepRudder --add-launcher "DevSkipper=$legacy" --app-version $version --win-console --input $inputDir --dest $staging --main-jar deprudder.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.net.http,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs'
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed.' }
     Copy-Item -LiteralPath README.md, LICENSE, CHANGELOG.md, SECURITY.md -Destination $bundle
-    Copy-Item -LiteralPath 'scripts\Try DevSkipper.cmd' -Destination $bundle
+    Copy-Item -LiteralPath 'scripts\Try DepRudder.cmd' -Destination $bundle
     New-Item -ItemType Directory -Path "$bundle\examples\trading\trade-service" -Force | Out-Null
     Copy-Item -LiteralPath 'examples\trading\compose.yaml','examples\trading\devskipper.yaml' -Destination "$bundle\examples\trading"
     foreach ($file in @('pom.xml','Dockerfile','.dockerignore','src')) {
         Copy-Item -LiteralPath "examples\trading\trade-service\$file" -Destination "$bundle\examples\trading\trade-service" -Recurse
     }
-    $exeVersion = & "$bundle\DevSkipper.exe" --version
-    if ($LASTEXITCODE -ne 0 -or $exeVersion -cne "DevSkipper $version") { throw 'Windows version mismatch.' }
-    & "$bundle\DevSkipper.exe" -C "$bundle\examples\trading" plan trade-service
+    $exeVersion = & "$bundle\DepRudder.exe" --version
+    if ($LASTEXITCODE -ne 0 -or $exeVersion -cne "DepRudder $version") { throw 'Windows version mismatch.' }
+    & "$bundle\DepRudder.exe" -C "$bundle\examples\trading" plan trade-service
     if ($LASTEXITCODE -ne 0) { throw 'Packaged application failed its offline smoke test.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     New-Item -ItemType Directory -Path $dist | Out-Null
-    $zip = "$dist\DevSkipper-$version-windows-x64.zip"
-    $jar = "$dist\devskipper-$version.jar"
+    $zip = "$dist\DepRudder-$version-windows-x64.zip"
+    $jar = "$dist\deprudder-$version.jar"
     [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip,
         [System.IO.Compression.CompressionLevel]::Optimal, $true)
-    Copy-Item -LiteralPath 'target\devskipper.jar' -Destination $jar
+    Copy-Item -LiteralPath 'target\deprudder.jar' -Destination $jar
     $digests = foreach ($asset in @($jar,$zip)) {
         $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $([System.IO.Path]::GetFileName($asset))"
@@ -64,12 +66,14 @@ try {
     [System.IO.File]::WriteAllText("$dist\release-notes.md", $section.Groups[1].Value.Trim())
     $testRoot = Join-Path $staging 'test install'
     & "$PSScriptRoot\install.ps1" -Version $version -AssetDirectory $dist -InstallRoot $testRoot
-    $installed = Join-Path $testRoot "$version\DevSkipper"
-    $preview = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" sync --offline --dry-run
+    $installed = Join-Path $testRoot "$version\DepRudder"
+    $aliasVersion = & "$installed\DevSkipper.exe" --version
+    if ($LASTEXITCODE -or $aliasVersion -cne $exeVersion) { throw 'Legacy launcher failed.' }
+    $preview = & "$installed\DepRudder.exe" -C "$installed\examples\trading" sync --offline --dry-run
     if ($LASTEXITCODE -or ($preview | ConvertFrom-Json).services.Count -ne 3) { throw 'Installed sync preview failed.' }
-    $report = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" doctor --offline --json
+    $report = & "$installed\DepRudder.exe" -C "$installed\examples\trading" doctor --offline --json
     if ($LASTEXITCODE -or ($report | ConvertFrom-Json).schema -ne 'devskipper.doctor.v1') { throw 'Installed doctor failed.' }
-    & "$installed\DevSkipper.exe" -C "$installed\examples\trading" setup --dry-run
+    & "$installed\DepRudder.exe" -C "$installed\examples\trading" setup --dry-run
     if ($LASTEXITCODE) { throw 'Setup preview failed.' }
     Write-Host "Ready in $dist"
 } finally {

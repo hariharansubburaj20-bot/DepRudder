@@ -1,13 +1,3 @@
 #!/bin/sh
-set -eu
-root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-jar="$root/target/devskipper.jar"
-if [ -f "$root/devskipper.jar" ]; then jar="$root/devskipper.jar"; fi
-if [ ! -r "$jar" ]; then
-  echo "Build DevSkipper first with ./mvnw package using JDK 21." >&2
-  exit 1
-fi
-java_home=${DEVSKIPPER_JAVA_HOME:-${JAVA_HOME:-}}
-# Let doctor diagnose a stale JAVA_HOME using a working Java on PATH.
-if [ -z "${DEVSKIPPER_JAVA_HOME:-}" ] && [ ! -x "$java_home/bin/java" ]; then java_home=; fi
-exec "${java_home:+$java_home/bin/}java" -jar "$jar" "$@"
+# Preserve the old command for existing checkouts.
+exec sh "$(dirname -- "$0")/deprudder" "$@"

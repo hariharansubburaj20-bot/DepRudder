@@ -29,29 +29,33 @@ jobs:
         run: ./mvnw -B -ntp clean verify
       - name: Check the packaged CLI
         run: |
-          ./devskipper --version
-          ./devskipper -C examples/trading plan trade-service
-          ./devskipper -C examples/trading doctor --offline --json > "$RUNNER_TEMP/doctor.json"
+          ./deprudder --version | grep -E '^DepRudder [0-9]+\.[0-9]+\.[0-9]+$'
+          test "$(./devskipper --version)" = "$(./deprudder --version)"
+          ./deprudder -C examples/trading plan trade-service
+          ./deprudder -C examples/trading doctor --offline --json > "$RUNNER_TEMP/doctor.json"
           grep -F 'devskipper.doctor.v1' "$RUNNER_TEMP/doctor.json"
-          if JAVA_HOME=/missing ./devskipper doctor --tools-only --json > "$RUNNER_TEMP/invalid-home.json"; then exit 1; fi
+          if JAVA_HOME=/missing ./deprudder doctor --tools-only --json > "$RUNNER_TEMP/invalid-home.json"; then exit 1; fi
           grep -F 'tool.java_home' "$RUNNER_TEMP/invalid-home.json"
-          ./devskipper -C examples/trading setup --dry-run
-          ./devskipper -C examples/trading sync --offline --dry-run --with-versions > "$RUNNER_TEMP/ref.json"
-          ./devskipper -C examples/trading compare --against "$RUNNER_TEMP/ref.json" --offline --check
+          ./deprudder -C examples/trading setup --dry-run
+          DEVSKIPPER_URL=invalid DEPRUDDER_URL=http://127.0.0.1:8787 ./deprudder -C examples/trading sync --offline --dry-run
+          if DEVSKIPPER_URL=invalid ./devskipper -C examples/trading sync --offline --dry-run; then exit 1; fi
+          ./deprudder -C examples/trading sync --offline --dry-run --with-versions > "$RUNNER_TEMP/ref.json"
+          ./deprudder -C examples/trading compare --against "$RUNNER_TEMP/ref.json" --offline --check
           git diff --exit-code
       - name: Verify shell installer and reject damaged downloads
         run: |
-          export VERSION=$(java -jar target/devskipper.jar --version | cut -d' ' -f2)
+          export VERSION=$(java -jar target/deprudder.jar --version | cut -d' ' -f2)
           export PREFIX="$RUNNER_TEMP/test install" ASSET_DIR="$RUNNER_TEMP/assets"
           mkdir "$ASSET_DIR"
-          jar="devskipper-$VERSION.jar"
-          cp target/devskipper.jar "$ASSET_DIR/$jar"
+          jar="deprudder-$VERSION.jar"
+          cp target/deprudder.jar "$ASSET_DIR/$jar"
           (cd "$ASSET_DIR" && sha256sum "$jar" > SHA256SUMS)
           sh scripts/install.sh
-          "$PREFIX/bin/devskipper" -C examples/trading sync --offline --dry-run
+          "$PREFIX/bin/deprudder" -C examples/trading sync --offline --dry-run
+          "$PREFIX/bin/devskipper" --version
           echo damaged >> "$ASSET_DIR/$jar"
           if sh scripts/install.sh; then exit 1; fi
-          "$PREFIX/bin/devskipper" --version
+          "$PREFIX/bin/deprudder" --version
       - name: Test release decisions without contacting GitHub
         shell: pwsh
         run: ./scripts/test-publish-release.ps1

@@ -21,4 +21,5 @@ dist/
 *.jfr
 .DS_Store
 Thumbs.db
+.deprudder/
 .devskipper/

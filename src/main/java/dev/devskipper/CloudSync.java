@@ -86,7 +86,7 @@ final class CloudSync {
                     watch ? " and subsequent changes until stopped" : "", uri);
             if (!"y".equalsIgnoreCase(answer)) return;
         }
-        String token = System.getenv("DEVSKIPPER_SYNC_KEY");
+        String token = CloudSettings.value("SYNC_KEY");
         if ((token==null || token.isBlank()) && console!=null && !yes) {
             char[] value = console.readPassword("Project sync key (hidden): ");
             if (value!=null) {
@@ -95,7 +95,7 @@ final class CloudSync {
             }
         }
         if (token==null || !token.matches("ds_[A-Za-z0-9_-]{43}"))
-            throw new Problem("Generate a sync key in the workspace. For automation set DEVSKIPPER_SYNC_KEY.");
+            throw new Problem("Generate a sync key in the workspace. For automation set DEPRUDDER_SYNC_KEY.");
         try (var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofSeconds(8)).build()) {
             Capture previous = null;

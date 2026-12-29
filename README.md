@@ -1,49 +1,74 @@
-# DevSkipper
+# DepRudder CLI
 
-Run a single local microservice with its required Compose dependencies. Inspect the startup order first, check the environment and release just the containers that workflow started.
+Run one local Docker Compose service and only what it needs. Preview the startup order, diagnose your environment and stop just the containers your workflow started.
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Install the CLI
 
-Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DevSkipper/releases/tag/v0.5.0). Alternatively, download and review one of the following installer scripts from the same tag. Each verifies the release SHA-256 before installing.
+DepRudder was previously called DevSkipper. Build from this branch for the new command, or use the existing v0.5.0 release under its original name. The CLI works locally without a Cloud account.
 
-**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.5.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
+### Build DepRudder from this checkout
+
+Use JDK 21. The Maven wrapper downloads Maven and dependencies on the first build. The following example previews the startup plan without starting containers.
+
+**Windows PowerShell**
 
 ```powershell
-.\install.ps1 -InstallRoot 'D:\Tools\DevSkipper' -AddToPath
+.\mvnw.cmd -B -ntp clean verify
+.\deprudder.cmd --version
+.\deprudder.cmd -C examples\trading plan trade-service
+```
+
+**Linux and macOS**
+
+```sh
+./mvnw -B -ntp clean verify
+./deprudder --version
+./deprudder -C examples/trading plan trade-service
+```
+
+Add the checkout directory to your PATH to use `deprudder` in another project. The standalone Java command is `java -jar target/deprudder.jar`. Both the source launchers and newly built packages also accept `devskipper`.
+
+### Use the published v0.5.0 binaries
+
+The published v0.5.0 files still identify themselves as **DevSkipper**. Use `devskipper` instead of `deprudder` with those files. Keep `devskipper.yaml` and the `DEVSKIPPER_` environment variable names until everyone using your project has upgraded.
+
+Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.5.0). You can also save and review one of the following scripts from the current branch. Each verifies the release SHA-256 before installing.
+
+**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/main/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
+
+```powershell
+.\install.ps1 -Version 0.5.0 -InstallRoot 'D:\Tools\DevSkipper' -AddToPath
 devskipper --version
 ```
 
-**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.5.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
+**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/main/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
 
 ```sh
-sh ./install.sh
+VERSION=0.5.0 sh ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 devskipper --version
 ```
 
-For a custom location set `PREFIX` to an absolute path before running the shell installer. To uninstall, remove the launcher and versioned JAR from that prefix, or the installed version directory and its PATH entry on Windows. Your workflows stay in `~/.devskipper`.
+For a custom location set `PREFIX` to an absolute path before running the shell installer. To uninstall, remove the installed launcher files and versioned JAR from that prefix, or the installed version directory and its PATH entry on Windows. Your workflows stay in `~/.devskipper`.
 
-## Quick start from a checkout
+## Upgrading an existing project
 
-Use JDK 21 to run the included example offline. On Windows, run the corresponding commands with `.\mvnw.cmd` and `.\devskipper.cmd`.
-
-```sh
-./mvnw -B -ntp clean verify
-./devskipper -C examples/trading init
-./devskipper -C examples/trading plan trade-service
-```
+- Keep your current checkout and Compose project name. Both commands use the existing workflow records in `~/.devskipper/workflows`. Leave that directory in place.
+- New builds read `deprudder.yaml` first and fall back to `devskipper.yaml` if it is absent. An invalid new file stops setup. The trading example keeps the older filename for compatibility.
+- The new `DEPRUDDER_URL`, `DEPRUDDER_SYNC_KEY`, `DEPRUDDER_BASELINE_KEY` and source launcher `DEPRUDDER_JAVA_HOME` settings take precedence over their `DEVSKIPPER_` counterparts. Review the destination and rotate or remove stale keys before switching workspaces.
+- Doctor JSON retains the `devskipper.doctor.v1` schema. Existing sync, comparison and IDE integrations use the same data formats.
 
 ## Try the Windows build
 
-Extract the whole ZIP, then double-click **Try DevSkipper.cmd**. This opens a terminal in the included example and shows a read-only preview. The portable Windows x64 build includes a Java runtime. No installer or global Java change is needed.
+For the published v0.5.0 ZIP, use **Try DevSkipper.cmd** and `DevSkipper.exe`. For a new DepRudder build, extract the whole ZIP, then double-click **Try DepRudder.cmd**. This opens a terminal in the included example and shows a read-only preview. The portable Windows x64 build includes a Java runtime. No installer or global Java change is needed.
 
-You can also open PowerShell in the extracted DevSkipper folder and run the following commands. From the source checkout, substitute `.\devskipper.cmd` for `.\DevSkipper.exe` after building.
+You can also open PowerShell in the extracted DepRudder folder and run the following commands. From the source checkout, substitute `.\deprudder.cmd` for `.\DepRudder.exe` after building.
 
 ```powershell
-.\DevSkipper.exe -C examples\trading init --details
-.\DevSkipper.exe -C examples\trading plan trade-service
+.\DepRudder.exe -C examples\trading init --details
+.\DepRudder.exe -C examples\trading plan trade-service
 ```
 
 Expected startup order
@@ -58,14 +83,14 @@ STEP  SERVICE        WAIT FOR  NEEDS
 To run the demo, start Docker Desktop in Linux container mode. The first run downloads public images and builds the included Spring Boot application, which can take a few minutes. Only the application publishes a host port. The sample password is for this isolated demo.
 
 ```powershell
-.\DevSkipper.exe -C examples\trading doctor
-.\DevSkipper.exe -C examples\trading up trade-service
-.\DevSkipper.exe -C examples\trading status
+.\DepRudder.exe -C examples\trading doctor
+.\DepRudder.exe -C examples\trading up trade-service
+.\DepRudder.exe -C examples\trading status
 Invoke-RestMethod http://127.0.0.1:18080/
 Invoke-RestMethod http://127.0.0.1:18080/actuator/health
-.\DevSkipper.exe -C examples\trading logs --all --tail 5
-.\DevSkipper.exe -C examples\trading restart trade-service
-.\DevSkipper.exe -C examples\trading down trade-service
+.\DepRudder.exe -C examples\trading logs --all --tail 5
+.\DepRudder.exe -C examples\trading restart trade-service
+.\DepRudder.exe -C examples\trading down trade-service
 ```
 
 The root endpoint queries PostgreSQL for the database name and Kafka for the broker count. Expect `trades` and `1`. Actuator should return `UP`. If port 18080 is occupied, set `$env:TRADE_PORT = '18081'` before the first run and use that port in the URLs.
@@ -76,15 +101,15 @@ Add the extracted folder to the current shell's PATH. Change into the project co
 
 ```powershell
 $env:Path = "$((Get-Location).Path);$env:Path"
-Set-Location C:\path\to\your-project
-devskipper init
-devskipper plan api
-devskipper doctor api
-devskipper up api
-devskipper logs api --follow
+Set-Location D:\path\to\your-project
+deprudder init
+deprudder plan api
+deprudder doctor api
+deprudder up api
+deprudder logs api --follow
 ```
 
-Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use `devskipper down api` to release the workflow. Run live commands only on trusted projects. Docker builds, bind mounts and container entry points can execute project code or access local files.
+Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use `deprudder down api` to release the workflow. Run live commands only on trusted projects. Docker builds, bind mounts and container entry points can execute project code or access local files.
 
 | Command | Behavior |
 | --- | --- |
@@ -105,7 +130,7 @@ Use `-C DIR` to set the starting directory, `-f FILE` to specify a file relative
 
 ## Set up a checkout
 
-From a trusted repository, run `devskipper setup --dry-run` to review the plan, then `devskipper setup`. Without a setup file, pass a service name or let DevSkipper choose the single top-level service. For repeatable onboarding, check in `devskipper.yaml` beside the first Compose file.
+From a trusted repository, run `deprudder setup --dry-run` to review the plan, then `deprudder setup`. Without a setup file, pass a service name or let DepRudder choose the single top-level service. For repeatable onboarding, check in `deprudder.yaml` beside the first Compose file.
 
 ```yaml
 version: 1
@@ -126,17 +151,17 @@ Only `version` and `target` are required for a stack without jobs. See [the trad
 
 **Jobs run as Compose services.** Declare each one-shot dependency with `condition: service_completed_successfully`. For the example, api depends on fixtures, fixtures depends on migrate and migrate depends on a healthy database. List those jobs in graph order under `migrations` followed by `seed`. The CLI rejects undeclared or out-of-order jobs. Review the Compose definitions before approving any run. The normal prompt requires `yes` before startup with jobs. For previously reviewed automation only, use `setup --approve-jobs`. The setup file accepts no shell hooks. Other services can still execute their image entrypoints as they do with `up`.
 
-Successful jobs are reused, including on subsequent setup runs. If a migration changes, review the database state and recreate that job deliberately. A failed job stops startup. Setup never rolls back database writes. Use only disposable development data. The target requires a passing health check by default. Set `requireHealthy: false` only to allow a running target without a probe. The timeout is per service. Links are displayed after startup, never opened. Run `devskipper down api` to release the workflow without deleting volumes.
+Successful jobs are reused, including on subsequent setup runs. If a migration changes, review the database state and recreate that job deliberately. A failed job stops startup. Setup never rolls back database writes. Use only disposable development data. The target requires a passing health check by default. Set `requireHealthy: false` only to allow a running target without a probe. The timeout is per service. Links are displayed after startup, never opened. Run `deprudder down api` to release the workflow without deleting volumes.
 
 ## Compare with a working baseline
 
 ```sh
-devskipper sync --dry-run --with-versions
-devskipper compare --against team --url http://127.0.0.1:8787
-devskipper compare --against ./baseline.json --offline --check --json
+deprudder sync --dry-run --with-versions
+deprudder compare --against team --url http://127.0.0.1:8787
+deprudder compare --against ./baseline.json --offline --check --json
 ```
 
-In a workspace with a pinned baseline, open **Compare**, generate a short-lived read key and paste it into the CLI's hidden prompt. An unattended run can use `DEVSKIPPER_BASELINE_KEY`. Keep this key separate from the write-only sync key. Use HTTPS outside localhost. Team comparison retrieves just the baseline. Your current environment is compared locally and never uploaded by this command.
+In a workspace with a pinned baseline, open **Compare**, generate a short-lived read key and paste it into the CLI's hidden prompt. An unattended run can use `DEPRUDDER_BASELINE_KEY`. Keep this key separate from the write-only sync key. Use HTTPS outside localhost. Team comparison retrieves just the baseline. Your current environment is compared locally and never uploaded by this command.
 
 Alternatively, export the pinned baseline JSON or save a colleague's `sync --dry-run` JSON privately. Use a path relative to `-C`. Add `--offline` to skip live status when using a file. Use `--check` to exit 1 for differences. Missing runtime data is reported separately. Compare checks services, numeric versions, dependencies, host ports, health, and missing-variable counts. High-priority findings point to potential blockers and include next steps.
 
@@ -147,11 +172,11 @@ Optional `sync --with-versions` adds available numeric host versions for Java, N
 Run these commands in your project. A service name limits diagnostics to that service and its required dependencies. Without a name, the doctor checks every selected service. Use the same `-C`, `-p`, `-f` and `--profile` options as your workflow.
 
 ```sh
-devskipper doctor
-devskipper doctor trade-service --offline
-devskipper doctor --tools-only
-devskipper doctor --json
-devskipper fix --preview
+deprudder doctor
+deprudder doctor trade-service --offline
+deprudder doctor --tools-only
+deprudder doctor --json
+deprudder fix --preview
 ```
 
 **Read the evidence first.** The doctor checks the dependency graph, project files, required variables, Compose validation, local Docker status, container health and fixed host ports. A finding lists the downstream services it may affect. A running container without a confirmed health check is reported separately. A completed one-shot dependency with exit code zero is a successful job. Port alternatives are tested on the same address and protocol and can become unavailable later.
@@ -165,30 +190,30 @@ devskipper fix --preview
 
 **Preview before writing.** `fix` defaults to a read-only preview. For single-file projects, it can propose a new `.env` with commented placeholders and numeric port assignments for eligible default mappings such as `"${API_PORT:-8080}:80"`. Assignments require one reference to a dedicated, unset port key. Port literals, shared variables, existing files, multi-file overlays and system settings require manual changes.
 
-Run `devskipper fix --apply` with the same options to see the proposal again. Type `yes` at the terminal prompt to create the file. No file is replaced. Review commented keys and supply values locally. Keep `.env` out of Git. Re-run `devskipper doctor` to verify the result. No containers are started or stopped by either command.
+Run `deprudder fix --apply` with the same options to see the proposal again. Type `yes` at the terminal prompt to create the file. No file is replaced. Review commented keys and supply values locally. Keep `.env` out of Git. Re-run `deprudder doctor` to verify the result. No containers are started or stopped by either command.
 
 The `devskipper.doctor.v1` JSON includes local variable **names**, service names and findings. Treat the report as private. Sync never uploads doctor reports. Doctor and preview exit with 1 for errors and 0 for warnings or clean results. A successful file creation returns 0, even if manual steps remain.
 
 ## Compose overrides and profiles
 
-Discovery also picks up the first corresponding override name in the same directory, such as `compose.override.yaml` or `docker-compose.override.yml`. Specify a single `-f` to ignore automatic overrides. Repeat `-f` to merge local files in order and `--profile` to include selected profiles alongside unprofiled services. With no profile filter, DevSkipper shows all profiles. Keep these options before the command.
+Discovery also picks up the first corresponding override name in the same directory, such as `compose.override.yaml` or `docker-compose.override.yml`. Specify a single `-f` to ignore automatic overrides. Repeat `-f` to merge local files in order and `--profile` to include selected profiles alongside unprofiled services. With no profile filter, DepRudder shows all profiles. Keep these options before the command.
 
 ```sh
-devskipper -f compose.yaml -f compose.dev.yaml --profile tools plan api
-devskipper -f compose.yaml -f compose.dev.yaml --profile tools sync --offline --dry-run
+deprudder -f compose.yaml -f compose.dev.yaml --profile tools plan api
+deprudder -f compose.yaml -f compose.dev.yaml --profile tools sync --offline --dry-run
 ```
 
 Merging requires Docker Compose with `config --format json --no-interpolate --no-env-resolution` support, even for offline commands. A running daemon is only needed for live operations. Single-file discovery and planning still work without Docker.
 
 ## Optional workspace sync
 
-From your project, run `devskipper sync --dry-run` to review the JSON locally. For example, to connect a local workspace, create a key in **Connect CLI**, then run the command below. Review the destination, approve the metadata and paste the key into the hidden prompt.
+From your project, run `deprudder sync --dry-run` to review the JSON locally. For example, to connect a local workspace, create a key in **Connect CLI**, then run the command below. Review the destination, approve the metadata and paste the key into the hidden prompt.
 
 ```sh
-devskipper sync --url http://127.0.0.1:8787 --watch
+deprudder sync --url http://127.0.0.1:8787 --watch
 ```
 
-Omit `--watch` for a single snapshot. Watch checks every 30 seconds and sends changes or a five-minute heartbeat until Ctrl+C. `--offline` skips the Docker status lookup and reports unknown states. **Only `--dry-run` disables sending.** Server URLs require HTTPS except on localhost or 127.0.0.1. For unattended runs provide `DEVSKIPPER_URL` and `DEVSKIPPER_SYNC_KEY` through your secret manager and pass `--yes`. Never put a key in command arguments, project files or reports.
+Omit `--watch` for a single snapshot. Watch checks every 30 seconds and sends changes or a five-minute heartbeat until Ctrl+C. `--offline` skips the Docker status lookup and reports unknown states. **Only `--dry-run` disables sending.** Server URLs require HTTPS except on localhost or 127.0.0.1. For unattended runs provide `DEPRUDDER_URL` and `DEPRUDDER_SYNC_KEY` through your secret manager and pass `--yes`. Never put a key in command arguments, project files or reports.
 
 The upload includes service and dependency names, runtime family, numeric version hints, individual ports, health check presence, state and missing-variable counts. Ranges are omitted. It excludes file paths, raw Compose content, environment entries, logs and image references. Review names for sensitive information. Sync is outbound and opt-in. Other commands work independently of any workspace.
 
@@ -217,18 +242,18 @@ Use JDK 21. The Maven wrapper downloads Maven and dependencies on the first buil
 
 ```powershell
 .\mvnw.cmd clean package
-.\devskipper.cmd -C examples\trading init
-java -jar target\devskipper.jar --help
+.\deprudder.cmd -C examples\trading init
+java -jar target\deprudder.jar --help
 ```
 
-On Linux or macOS use `sh mvnw clean package` followed by `sh devskipper -C examples/trading init`. The Windows source launcher checks IntelliJ's local .jdks folder. Set `DEVSKIPPER_JAVA_HOME` to force a particular JDK. The Maven build uses `JAVA_HOME`.
+On Linux or macOS use `sh mvnw clean package` followed by `sh deprudder -C examples/trading init`. The Windows source launcher checks IntelliJ's local .jdks folder. Set `DEPRUDDER_JAVA_HOME` to force a particular JDK. The Maven build uses `JAVA_HOME`.
 
 For the optional live Docker test, set `$env:DEVSKIPPER_DOCKER_TEST = '1'` and run `.\mvnw.cmd test`. It creates a uniquely named temporary Compose project using the public postgres:16-alpine image as a shell fixture. It tests logs, health checks, restart, dependency reuse and cleanup. The full Spring Boot example is separate.
 
 To build the Windows ZIP, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` from a Windows x64 source checkout. It writes a Windows ZIP, a standalone JAR and SHA-256 checksums under `dist/v<VERSION>/`. See [Releasing](RELEASING.md) for patch instructions. The Windows executable is unsigned.
 
-Source lives under `src/main/java/dev/devskipper`. Start with `DevSkipper` for the commands, `ComposeReader` and `Project` for discovery, and `Workflow` for lifecycle rules. `Engine` isolates Docker calls for testing. The sample under `examples/trading` has its own Maven project and Dockerfile.
+Source lives under `src/main/java/dev/devskipper`. The Java entry point retains its original name for compatibility. Start with `DevSkipper` for the commands, `ComposeReader` and `Project` for discovery, and `Workflow` for lifecycle rules. `Engine` isolates Docker calls for testing. The sample under `examples/trading` has its own Maven project and Dockerfile.
 
 ## License
 
-DevSkipper's CLI and example are available under the [MIT license](LICENSE). Third-party libraries, the Maven wrapper and any bundled Java runtime retain their own licenses.
+DepRudder's CLI and example are available under the [MIT license](LICENSE). Third-party libraries, the Maven wrapper and any bundled Java runtime retain their own licenses.

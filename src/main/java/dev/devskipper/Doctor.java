@@ -20,7 +20,7 @@ final class Doctor {
             return plan != null && !report.changes().isEmpty() && approve.getAsBoolean() && plan.write();
         }
         void print(ConsoleView out, boolean preview, boolean apply) {
-            out.line("\n  DevSkipper  /  " + (preview ? "Guided fixes" : "Environment report")
+            out.line("\n  DepRudder  /  " + (preview ? "Guided fixes" : "Environment report")
                     + (report.target == null ? "" : "  /  " + report.target)
                     + (report.offline ? "  /  offline" : ""));
             int errors=0, warnings=0;
@@ -49,7 +49,7 @@ final class Doctor {
                     : "  Preview only. Use fix --apply with the same project options to confirm.");
             else if (apply && report.changes.isEmpty()) out.line("  No automatic edits available. No changes made.");
             else if (!preview && !report.changes.isEmpty()) out.line("  Run fix --preview with the same project options to review a new .env.");
-            else if (!preview && plan!=null && errors+warnings>0) out.line("  Review next steps with devskipper fix --preview using the same project options.");
+            else if (!preview && plan!=null && errors+warnings>0) out.line("  Review next steps with deprudder fix --preview using the same project options.");
         }
     }
 
@@ -159,7 +159,7 @@ final class Doctor {
                     plan.placeholder(key.group(1));
                 } else {
                     add("compose.service","error",name,"Service configuration",issue,
-                            "Correct the service definition and run devskipper doctor " + name + " again.");
+                            "Correct the service definition and run deprudder doctor " + name + " again.");
                 }
             }
             if (instances != null) {
@@ -188,7 +188,7 @@ final class Doctor {
     }
 
     private void runtime(String name, Engine.Instance item, boolean job) {
-        String logs = "Review devskipper logs " + name + " --tail 50 locally.";
+        String logs = "Review deprudder logs " + name + " --tail 50 locally.";
         if (item==null || "created".equals(item.state())) {
             add("runtime.inactive","info",name,"Not started","Runtime health is unknown.","");
         } else if ("running".equals(item.state())) {

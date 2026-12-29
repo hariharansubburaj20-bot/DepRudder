@@ -3,9 +3,9 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.devskipper</groupId>
-  <artifactId>devskipper</artifactId>
+  <artifactId>deprudder</artifactId>
   <version>0.5.0</version>
-  <name>DevSkipper</name>
+  <name>DepRudder</name>
   <description>Inspect and run local Docker Compose services with their dependencies.</description>
   <licenses>
     <license>
@@ -51,7 +51,7 @@
     </dependency>
   </dependencies>
   <build>
-    <finalName>devskipper</finalName>
+    <finalName>deprudder</finalName>
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource>

@@ -9,15 +9,15 @@ import java.time.Duration;
 import java.util.*;
 import static dev.devskipper.YamlDocument.JSON;
 
-@Command(name = "devskipper", mixinStandardHelpOptions = true, versionProvider = DevSkipper.BuildVersion.class,
+@Command(name = "deprudder", mixinStandardHelpOptions = true, versionProvider = DevSkipper.BuildVersion.class,
         description = "Inspect a local Compose project and run just the services you need.",
         synopsisSubcommandLabel = "COMMAND", subcommandsRepeatable = false,
-        footer = "%nStart here: devskipper init --details%n            devskipper plan trade-service")
+        footer = "%nStart here: deprudder init --details%n            deprudder plan trade-service")
 public final class DevSkipper implements Runnable {
     public static final class BuildVersion implements IVersionProvider {
         @Override public String[] getVersion() {
             String version = DevSkipper.class.getPackage().getImplementationVersion();
-            return new String[]{"DevSkipper " + Objects.requireNonNullElse(version, "development")};
+            return new String[]{"DepRudder " + Objects.requireNonNullElse(version, "development")};
         }
     }
 
@@ -68,8 +68,7 @@ public final class DevSkipper implements Runnable {
         // Windows may enumerate Path with mixed case despite case-insensitive lookups.
         Map<String,String> env = File.separatorChar=='\\' ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new HashMap<>();
         env.putAll(System.getenv());
-        env.remove("DEVSKIPPER_SYNC_KEY");
-        env.remove("DEVSKIPPER_BASELINE_KEY");
+        CloudSettings.removeKeys(env);
         return env;
     }
 
@@ -118,7 +117,7 @@ public final class DevSkipper implements Runnable {
     }
 
     @Command(name="setup", mixinStandardHelpOptions=true,
-            description="Onboard this checkout from devskipper.yaml and the local Compose graph.")
+            description="Onboard this checkout from deprudder.yaml and the local Compose graph.")
     int setup(@Parameters(arity="0..1",paramLabel="SERVICE") String target,
               @Option(names={"--dry-run","--preview"},description="Review setup without writing files or starting containers.") boolean preview,
               @Option(names="--approve-jobs",description="Approve the listed migration and development data services.") boolean approveJobs) throws IOException {
@@ -168,7 +167,7 @@ public final class DevSkipper implements Runnable {
         }
         out.line("  Setup complete  "+setup.target());
         setup.links().forEach((label,url)->out.line("  "+label+"  "+url));
-        out.line("  Release with devskipper down "+setup.target()+" using the same Compose options.");
+        out.line("  Release with deprudder down "+setup.target()+" using the same Compose options.");
         return 0;
     }
 
@@ -184,8 +183,8 @@ public final class DevSkipper implements Runnable {
         CloudSync.Capture baseline;
         if ("team".equals(against)) {
             if (offline) throw new Problem("For offline comparison use --against path/to/baseline.json.");
-            String url=origin==null?System.getenv().getOrDefault("DEVSKIPPER_URL","http://127.0.0.1:8787"):origin;
-            String key=System.getenv("DEVSKIPPER_BASELINE_KEY");
+            String url=origin==null?CloudSettings.origin():origin;
+            String key=CloudSettings.value("BASELINE_KEY");
             if ((key==null || key.isBlank()) && System.console()!=null) {
                 var value=System.console().readPassword("Read-only baseline key for %s (hidden): ",CloudSync.endpoint(url).resolve("/api/baseline"));
                 if (value!=null) { key=new String(value).strip(); Arrays.fill(value,'\0'); }
@@ -211,13 +210,13 @@ public final class DevSkipper implements Runnable {
 
     @Command(name="sync", mixinStandardHelpOptions=true,
             description="Review and send selected stack metadata to your workspace. No commands are received.")
-    int sync(@Option(names="--url", description="Cloud origin. Defaults to DEVSKIPPER_URL or http://127.0.0.1:8787.") String origin,
+    int sync(@Option(names="--url", description="Cloud origin. Defaults to DEPRUDDER_URL or http://127.0.0.1:8787.") String origin,
              @Option(names="--dry-run", description="Print only the upload payload and exit. No key or server required.") boolean preview,
              @Option(names="--offline", description="Skip Docker Engine health checks.") boolean offline,
              @Option(names="--with-versions", description="Include numeric local tool and Flyway file versions.") boolean withVersions,
              @Option(names="--watch", description="Send changes every 30s and check in every five minutes.") boolean watch,
-             @Option(names="--yes", description="Approve upload without prompting. Requires DEVSKIPPER_SYNC_KEY.") boolean yes) throws IOException {
-        String url = origin == null ? System.getenv().getOrDefault("DEVSKIPPER_URL", "http://127.0.0.1:8787") : origin;
+             @Option(names="--yes", description="Approve upload without prompting. Requires DEPRUDDER_SYNC_KEY.") boolean yes) throws IOException {
+        String url = origin == null ? CloudSettings.origin() : origin;
         CloudSync.run(() -> {
             var src = source();
             src.model.plan(null);
@@ -327,7 +326,7 @@ public final class DevSkipper implements Runnable {
         try (var engine = src.engine(cli); var store = src.store(cli)) {
             v.header(src.file,p,(restart ? "restart " : "up ") + target);
             new Workflow(p,engine,store,v::line).up(target,Duration.ofSeconds(timeout),restart);
-            v.line("\n  Logs  devskipper logs " + target + " --follow");
+            v.line("\n  Logs  deprudder logs " + target + " --follow");
         }
         return 0;
     }

@@ -14,25 +14,30 @@ record Setup(String target, int timeout, boolean requireHealthy, List<String> or
             "migrations","seed","requirements","links");
 
     static Setup load(ProjectFile file, Project project, String explicit) throws IOException {
-        Path path=file.root().resolve("devskipper.yaml");
+        Path path=file.root().resolve("deprudder.yaml");
+        Path legacy=file.root().resolve("devskipper.yaml");
+        // Do not silently bypass a broken or unsafe new configuration.
+        if (Files.notExists(path,LinkOption.NOFOLLOW_LINKS) && !Files.notExists(legacy,LinkOption.NOFOLLOW_LINKS))
+            path=legacy;
         boolean configured=!Files.notExists(path,LinkOption.NOFOLLOW_LINKS);
+        String filename=path.getFileName().toString();
         if (configured && (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS) || Files.size(path)>64_000))
-            throw new Problem("Use a regular devskipper.yaml under 64 KB in the Compose directory.");
+            throw new Problem("Use a regular " + filename + " under 64 KB in the Compose directory.");
         JsonNode spec=configured ? YamlDocument.read(path) : YamlDocument.JSON.createObjectNode();
         if (!spec.isObject() || spec.properties().stream().anyMatch(e->!KEYS.contains(e.getKey())))
             throw new Problem("Unknown setup field. Use only version, target, timeout, requireHealthy, requirements, migrations, seed and links.");
         if (configured && (!spec.path("version").isInt() || spec.path("version").intValue()!=1))
-            throw new Problem("Set version to 1 in devskipper.yaml.");
+            throw new Problem("Set version to 1 in " + filename + ".");
         String target=spec.path("target").textValue();
         if (configured && (target==null || target.isBlank()))
-            throw new Problem("Set target in devskipper.yaml to the application service.");
+            throw new Problem("Set target in " + filename + " to the application service.");
         if (explicit!=null && configured && !explicit.equals(target))
-            throw new Problem("The service must match the target in devskipper.yaml. Use up for a different workflow.");
+            throw new Problem("The service must match the target in " + filename + ". Use up for a different workflow.");
         if (target==null) target=explicit;
         if (target==null) {
             var roots=new LinkedHashSet<>(project.services().keySet());
             project.services().values().forEach(s->roots.removeAll(s.dependencies().keySet()));
-            if (roots.size()!=1) throw new Problem("Choose a service with setup SERVICE or set target in devskipper.yaml.");
+            if (roots.size()!=1) throw new Problem("Choose a service with setup SERVICE or set target in " + filename + ".");
             target=roots.getFirst();
         }
         var order=project.plan(target);
@@ -48,7 +53,7 @@ record Setup(String target, int timeout, boolean requireHealthy, List<String> or
         var actual=project.jobs(order);
         List<String> orderedJobs=order.stream().filter(actual::contains).toList();
         if (!declared.equals(orderedJobs))
-            throw new Problem("List every service_completed_successfully job in devskipper.yaml under migrations then seed, in plan order. Expected " + orderedJobs + ".");
+            throw new Problem("List every service_completed_successfully job in " + filename + " under migrations then seed, in plan order. Expected " + orderedJobs + ".");
         var requirements=fields(spec,"requirements",Set.of("java","node","python"));
         requirements.forEach((name,req)->{
             if (req.isBlank() || Toolchains.accepts(req,"1.0.0")==null)
@@ -117,7 +122,7 @@ record Setup(String target, int timeout, boolean requireHealthy, List<String> or
     }
 
     void describe(ConsoleView out) {
-        out.line("\n  DevSkipper  /  Setup  /  "+target);
+        out.line("\n  DepRudder  /  Setup  /  "+target);
         out.line("  Startup order  "+String.join(" -> ",order));
         out.line("  Readiness  "+(requireHealthy?"target must be healthy":"allow a running target without a health check")
                 +"  /  "+timeout+"s per service");

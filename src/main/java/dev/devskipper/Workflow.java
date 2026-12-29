@@ -165,7 +165,7 @@ final class Workflow {
     private void stopOwned(String key, Instance expected) {
         Instance latest = engine.inspect(expected.id());
         if (!latest.sameRun(expected) || !latest.sameRun(owned.get(key)) || !latest.active())
-            throw new Problem(key + " changed outside DevSkipper. No stop requested.");
+            throw new Problem(key + " changed outside DepRudder. No stop requested.");
         engine.stop(latest.id());
     }
 }

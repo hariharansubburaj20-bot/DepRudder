@@ -6,7 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import static dev.devskipper.Project.Service;
 
-/** A local Compose model. Only the metadata needed by DevSkipper survives parsing. */
+/** A local Compose model. Only the metadata needed by DepRudder survives parsing. */
 final class ComposeReader {
     private final ProjectFile file;
     private final Environment env;

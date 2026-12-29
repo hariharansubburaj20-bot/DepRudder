@@ -97,8 +97,7 @@ final class ComposeCli {
 
     private byte[] run(List<String> command, int seconds, String failure) {
         var pb = new ProcessBuilder(command).directory(file.root().toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-        pb.environment().remove("DEVSKIPPER_SYNC_KEY");
-        pb.environment().remove("DEVSKIPPER_BASELINE_KEY");
+        CloudSettings.removeKeys(pb.environment());
         pb.environment().put("COMPOSE_PROFILES", "");
         // Never inherit destructive Compose defaults, even when set in the project's .env.
         pb.environment().put("COMPOSE_REMOVE_ORPHANS", "false");

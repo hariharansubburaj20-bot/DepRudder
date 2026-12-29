@@ -54,7 +54,7 @@ final class WorkflowStore implements AutoCloseable {
         }
     }
 
-    private static Problem busy() { return new Problem("Another DevSkipper command is changing this project. Try again shortly."); }
+    private static Problem busy() { return new Problem("Another DepRudder command is changing this project. Try again shortly."); }
 
     void save() {
         try {
