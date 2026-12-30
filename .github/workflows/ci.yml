@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -26,10 +26,27 @@ jobs:
       - name: Test with Docker Compose
         env:
           DEVSKIPPER_DOCKER_TEST: '1'
-        run: ./mvnw -B -ntp clean verify
+        run: ./mvnw -B -ntp -Psbom clean verify
+      - name: Verify private trust and mutual TLS
+        run: java scripts/TlsSmoke.java target/deprudder.jar
+      - name: Scan CLI dependencies and block high or critical advisories
+        shell: pwsh
+        run: ./scripts/scan-sbom.ps1
+      - name: Install and run without Docker, root privileges or network access
+        run: |
+          # Stock Temurin 21 JDK. Mount only the scripts and the shaded JAR.
+          docker run --rm --init --read-only --network none --cap-drop ALL \
+            --security-opt no-new-privileges --user 10001:10001 \
+            --tmpfs /tmp:rw,exec,mode=1777 -e HOME=/tmp/home --entrypoint sh \
+            --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly" \
+            --mount "type=bind,src=$PWD/target/deprudder.jar,dst=/cli.jar,readonly" \
+            eclipse-temurin@sha256:94b1944cddd1829ecf6adec6f7b0dd9eb8727320d91309cf053ee9429baf5630 \
+            scripts/test-offline.sh /cli.jar
+      - name: Run native applications with Kafka and an external PostgreSQL endpoint
+        run: java -cp target/deprudder.jar scripts/RuntimeSmoke.java target/deprudder.jar --hybrid
       - name: Check the packaged CLI
         run: |
-          ./deprudder --version | grep -E '^DepRudder [0-9]+\.[0-9]+\.[0-9]+$'
+          ./deprudder --version | grep -E '^DepRudder [0-9]+\.[0-9]+\.[0-9]+(-preview(\.[0-9]+)?)?$'
           test "$(./devskipper --version)" = "$(./deprudder --version)"
           ./deprudder -C examples/trading plan trade-service
           ./deprudder -C examples/trading doctor --offline --json > "$RUNNER_TEMP/doctor.json"

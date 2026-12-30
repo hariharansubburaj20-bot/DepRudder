@@ -1,0 +1,15 @@
+version: "1.0"
+project:
+  name: local-orders
+  target: orders
+services:
+  orders:
+    runtime: process
+    command: [java, Orders.java]
+    ports: [18743]
+    health-check:
+      type: http
+      url: http://127.0.0.1:18743/health
+      interval-ms: 400
+    startup-timeout: 30
+    shutdown-timeout: 3

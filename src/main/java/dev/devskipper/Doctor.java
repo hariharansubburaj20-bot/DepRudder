@@ -56,6 +56,10 @@ final class Doctor {
     private final List<Check> checks = new ArrayList<>();
     private final Map<String,List<String>> downstream = new HashMap<>();
 
+    void dependency(String service, String dependency) {
+        downstream.computeIfAbsent(dependency,k->new ArrayList<>()).add(service);
+    }
+
     void add(String code, String severity, String service, String title, String detail, String fix) {
         var affected = new LinkedHashSet<String>();
         if (!service.isEmpty() && (severity.equals("error") || severity.equals("warning"))
@@ -148,7 +152,7 @@ final class Doctor {
         var jobs = p.jobs(order);
         for (String name : order) {
             for (String dep : p.service(name).dependencies().keySet())
-                downstream.computeIfAbsent(dep,k->new ArrayList<>()).add(name);
+                dependency(name,dep);
         }
         for (String name : order) {
             for (String issue : local.service(name).issues()) {

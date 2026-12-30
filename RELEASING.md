@@ -12,7 +12,11 @@ A stable version tag is approval to **publish publicly**. [Release CLI](https://
 
 ## Package names
 
-New builds produce `deprudder-<version>.jar`, `DepRudder-<version>-windows-x64.zip` and `SHA256SUMS`. Both commands are available after installing a new build. The installers select the correct file from the checksum manifest for older releases. Never replace historical tags or rename their assets.
+For a public preview, use the full version such as `0.6.0-preview` or `0.6.0-preview.2` in Maven, the dated changelog and asset names. Push the matching annotated tag prefixed with `v`. The workflow publishes a GitHub prerelease with latest disabled. Keep the installer defaults on the stable version. The Windows executable metadata uses the numeric core and the version banner keeps the preview suffix. A separate stable version tag with `-verify` remains a draft rehearsal.
+
+Linux verification builds a CycloneDX 1.6 inventory with `-Psbom`, requires Trivy to recognize each component and rejects high and critical findings. It also runs an isolated offline installation and a hybrid Kafka workflow. Windows packaging tests the installed launcher.
+
+New builds produce `deprudder-<version>.jar`, `DepRudder-<version>-windows-x64.zip`, `deprudder-<version>.cdx.json` and `SHA256SUMS`. Both commands are available after installing a new build. The installers select the correct file from the checksum manifest for older releases. Never replace historical tags or rename their assets.
 
 ## Prepare the next version
 

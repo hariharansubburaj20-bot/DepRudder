@@ -44,6 +44,13 @@ record ProjectFile(List<Path> files, List<String> profiles) {
             }
             return new ProjectFile(paths, profiles);
         }
+        ProjectFile found = discover(base,profiles);
+        if (found!=null) return found;
+        throw new Problem("No Compose file found here or in parent directories. Run discover, add deprudder.yaml or use -f path/to/compose.yaml.");
+    }
+
+    static ProjectFile discover(Path base, List<String> profiles) throws IOException {
+        var paths = new ArrayList<Path>();
         for (Path dir = base; dir != null; dir = dir.getParent()) {
             for (String name : NAMES) {
                 Path file = dir.resolve(name);
@@ -59,7 +66,7 @@ record ProjectFile(List<Path> files, List<String> profiles) {
                 return new ProjectFile(paths, profiles);
             }
         }
-        throw new Problem("No Compose file found here or in parent directories. Use -f path/to/compose.yaml.");
+        return null;
     }
 
     boolean matchesFiles(String label) {

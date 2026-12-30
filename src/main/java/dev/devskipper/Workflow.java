@@ -27,6 +27,10 @@ final class Workflow {
     }
 
     void up(String target, Duration timeout, boolean restart, boolean requireTargetHealth) {
+        up(target,timeout,restart,requireTargetHealth,target);
+    }
+
+    void up(String target, Duration timeout, boolean restart, boolean requireTargetHealth, String owner) {
         List<String> plan = project.plan(target);
         Map<String,Instance> before = engine.snapshot();
         var running = new HashSet<String>();
@@ -34,9 +38,9 @@ final class Workflow {
         List<String> issues = project.issues(plan);
         issues.addAll(Ports.check(project, plan, running));
         if (!issues.isEmpty()) throw new Problem(String.join("\n", issues));
-        if (workflows.containsKey(target) && !workflows.get(target).equals(plan))
+        if (workflows.containsKey(owner) && !workflows.get(owner).equals(plan))
             throw new Problem("The dependency list changed. Run down " + target + " before starting a new workflow.");
-        if (restart) verifyRestart(target, before);
+        if (restart) verifyRestart(target, owner, before);
         Set<String> jobs = project.jobs(plan);
         Set<String> needsHealth = new HashSet<>();
         for (String key : plan) {
@@ -44,14 +48,14 @@ final class Workflow {
                 if ("service_healthy".equals(condition)) needsHealth.add(dep);
             });
         }
-        workflows.put(target, plan);
+        workflows.put(owner, plan);
         store.save();
         for (String key : plan) {
             try {
                 Instance item = engine.snapshot().get(key);
                 boolean job = jobs.contains(key);
                 if (restart && key.equals(target)) {
-                    verifyRestart(target, engine.snapshot());
+                    verifyRestart(target, owner, engine.snapshot());
                     report.accept("Restarting  " + key);
                     stopOwned(key, item);
                     item = engine.inspect(item.id());
@@ -81,11 +85,11 @@ final class Workflow {
         }
     }
 
-    private void verifyRestart(String target, Map<String,Instance> current) {
+    private void verifyRestart(String target, String owner, Map<String,Instance> current) {
         Instance item = current.get(target);
-        if (!workflows.containsKey(target) || item == null || !item.active() || !item.sameRun(owned.get(target)))
+        if (!workflows.containsKey(owner) || item == null || !item.active() || !item.sameRun(owned.get(target)))
             throw new Problem("Restart requires a running target started by this workflow. Check status first.");
-        if (protectedServices(target, current).contains(target))
+        if (protectedServices(owner, current).contains(target))
             throw new Problem("Cannot restart " + target + " while another workflow or running service needs it.");
     }
 

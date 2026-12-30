@@ -4,13 +4,16 @@ Set-StrictMode -Version Latest
 $PSNativeCommandUseErrorActionPreference = $true
 $tag = $env:GITHUB_REF_NAME
 $repo = $env:GITHUB_REPOSITORY
-if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+)(-verify)?$') {
-    throw 'Expected a version tag, optionally suffixed with -verify.'
+if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+(?:-preview(?:\.[0-9]+)?)?)(-verify)?$') {
+    throw 'Expected a stable, preview or rehearsal tag.'
 }
 $version = $Matches[1]
-$preview = $tag.EndsWith('-verify')
+$rehearsal = $tag.EndsWith('-verify')
+$prerelease = $version.Contains('-preview')
+if ($prerelease -and $rehearsal) { throw 'A rehearsal requires a stable version.' }
+$flags = if ($prerelease) { @('--prerelease','--latest=false') } else { @() }
 $dir = "dist/v$version"
-$artifacts = @("deprudder-$version.jar", "DepRudder-$version-windows-x64.zip", 'SHA256SUMS')
+$artifacts = @("deprudder-$version.jar", "DepRudder-$version-windows-x64.zip", "deprudder-$version.cdx.json", 'SHA256SUMS')
 $paths = @($artifacts | ForEach-Object { Join-Path $dir $_ })
 $expected = @{}
 foreach ($file in $artifacts) {
@@ -28,11 +31,11 @@ function Assert-TagCommit {
 
 Assert-TagCommit
 # A temporary draft keeps partial uploads out of public downloads.
-gh release create $tag --repo $repo --verify-tag --draft --title "DepRudder $tag" --notes-file "$dir/release-notes.md" @paths
+gh release create $tag --repo $repo --verify-tag --draft @flags --title "DepRudder $tag" --notes-file "$dir/release-notes.md" @paths
 $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
 $draft = @($releases | Where-Object { $_.tag_name -ceq $tag -and $_.draft })
 if ($draft.Count -ne 1 -or $draft[0].assets.Count -ne $artifacts.Count) {
-    throw 'Expected one draft with exactly three assets.'
+    throw "Expected one draft with exactly $($artifacts.Count) assets."
 }
 foreach ($asset in $draft[0].assets) {
     if (!$expected.ContainsKey($asset.name) -or $asset.state -ne 'uploaded' -or $asset.digest -cne $expected[$asset.name]) {
@@ -40,10 +43,10 @@ foreach ($asset in $draft[0].assets) {
     }
     Write-Host "Verified $($asset.name)"
 }
-if ($preview) {
+if ($rehearsal) {
     Write-Host "Rehearsal complete for $tag. Leaving the release unpublished."
     return
 }
 Assert-TagCommit
-gh release edit $tag --repo $repo --draft=false
+gh release edit $tag --repo $repo --draft=false @flags
 gh release view $tag --repo $repo --json url --jq '.url'

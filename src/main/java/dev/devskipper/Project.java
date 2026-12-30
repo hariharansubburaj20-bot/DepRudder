@@ -39,25 +39,8 @@ record Project(String name, Map<String, Service> services, List<String> notices)
         return new Project(name, ordered, notices);
     }
 
-    /** Postorder gives a stable dependency-first sequence and includes each shared node once. */
     List<String> plan(String target) {
-        var done = new LinkedHashSet<String>();
-        var path = new LinkedHashSet<String>();
-        if (target == null) services.keySet().forEach(key -> visit(key, done, path));
-        else visit(target, done, path);
-        return List.copyOf(done);
-    }
-
-    private void visit(String key, Set<String> done, Set<String> path) {
-        if (done.contains(key)) return;
-        if (!path.add(key)) throw new Problem("Circular dependency: " + String.join(" -> ", path) + " -> " + key + ".");
-        if (path.size() > 256) throw new Problem("Dependency chain exceeds 256 services.");
-        for (String dep : service(key).dependencies.keySet()) {
-            if (!services.containsKey(dep)) throw new Problem(key + " requires undefined service '" + dep + "'. Check depends_on.");
-            visit(dep, done, path);
-        }
-        path.remove(key);
-        done.add(key);
+        return new ServiceGraph(services.keySet(), k -> service(k).dependencies.keySet()).plan(target);
     }
 
     Set<String> jobs(List<String> plan) {

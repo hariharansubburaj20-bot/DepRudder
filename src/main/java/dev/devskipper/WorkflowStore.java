@@ -36,7 +36,7 @@ final class WorkflowStore implements AutoCloseable {
     private static State load(Path path) throws IOException {
         State state = Files.exists(path) ? YamlDocument.JSON.readValue(path.toFile(), State.class) : new State();
         if (state == null || state.owned() == null || state.workflows() == null)
-            throw new Problem("Invalid workflow state. Check the files in ~/.devskipper/workflows.");
+            throw new Problem("Invalid workflow state. Check the private state directory.");
         return state;
     }
 
@@ -67,7 +67,7 @@ final class WorkflowStore implements AutoCloseable {
                 Files.deleteIfExists(temp);
             }
         } catch (IOException e) {
-            throw new Problem("Could not save workflow state. Check ~/.devskipper/workflows and inspect running containers.");
+            throw new Problem("Could not save workflow state. Check the private state directory and inspect running services.");
         }
     }
 

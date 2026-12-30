@@ -14,9 +14,11 @@ $env:Path = "$Jdk\bin;$env:Path"
 Push-Location $root
 try {
     $version = ([xml](Get-Content -Raw -LiteralPath pom.xml)).project.version
-    if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+    if ($version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview(\.\d+)?)?$') {
         throw 'Use a release version like 0.1.1 in the root pom.xml.'
     }
+    # Native Windows version metadata must be numeric. The JAR and launcher retain the full version.
+    $nativeVersion = $version.Split('-')[0]
     $tag = "v$version"
     if ($ExpectedTag -and $ExpectedTag -cne $tag) { throw "Tag $ExpectedTag does not match $tag in pom.xml." }
     $changes = Get-Content -Raw -Encoding UTF8 -LiteralPath CHANGELOG.md
@@ -26,7 +28,7 @@ try {
     $dist = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
     if (Test-Path -LiteralPath $dist) { throw "Output already exists. Use -OutputDirectory with a new path." }
 
-    & .\mvnw.cmd -B -ntp clean verify
+    & .\mvnw.cmd -B -ntp -Psbom clean verify
     if ($LASTEXITCODE -ne 0) { throw 'Tests or packaging failed.' }
     $jarVersion = & "$Jdk\bin\java.exe" -jar target\deprudder.jar --version
     if ($LASTEXITCODE -ne 0 -or $jarVersion -cne "DepRudder $version") { throw 'Packaged JAR version mismatch.' }
@@ -38,8 +40,12 @@ try {
     Copy-Item -LiteralPath 'target\deprudder.jar' -Destination $inputDir
     $legacy = Join-Path $root 'target\legacy-launcher.properties'
     Set-Content -LiteralPath $legacy -Value 'win-console=true' -Encoding ascii
-    & "$Jdk\bin\jpackage.exe" --type app-image --name DepRudder --add-launcher "DevSkipper=$legacy" --app-version $version --win-console --input $inputDir --dest $staging --main-jar deprudder.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.net.http,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs'
+    # Managed processes need a separate JVM for the supervisor after the CLI exits.
+    & "$Jdk\bin\jpackage.exe" --type app-image --name DepRudder --add-launcher "DevSkipper=$legacy" --app-version $nativeVersion --win-console --input $inputDir --dest $staging --main-jar deprudder.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.net.http,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs' --jlink-options '--strip-debug --no-man-pages --no-header-files'
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed.' }
+    if (-not (Test-Path -LiteralPath "$bundle\runtime\bin\java.exe" -PathType Leaf)) {
+        throw 'Missing bundled Java launcher for process management.'
+    }
     Copy-Item -LiteralPath README.md, LICENSE, CHANGELOG.md, SECURITY.md -Destination $bundle
     Copy-Item -LiteralPath 'scripts\Try DepRudder.cmd' -Destination $bundle
     New-Item -ItemType Directory -Path "$bundle\examples\trading\trade-service" -Force | Out-Null
@@ -47,6 +53,8 @@ try {
     foreach ($file in @('pom.xml','Dockerfile','.dockerignore','src')) {
         Copy-Item -LiteralPath "examples\trading\trade-service\$file" -Destination "$bundle\examples\trading\trade-service" -Recurse
     }
+    Copy-Item -LiteralPath docs -Destination "$bundle\docs" -Recurse
+    Copy-Item -LiteralPath 'examples\native' -Destination "$bundle\examples\native" -Recurse
     $exeVersion = & "$bundle\DepRudder.exe" --version
     if ($LASTEXITCODE -ne 0 -or $exeVersion -cne "DepRudder $version") { throw 'Windows version mismatch.' }
     & "$bundle\DepRudder.exe" -C "$bundle\examples\trading" plan trade-service
@@ -55,10 +63,17 @@ try {
     New-Item -ItemType Directory -Path $dist | Out-Null
     $zip = "$dist\DepRudder-$version-windows-x64.zip"
     $jar = "$dist\deprudder-$version.jar"
+    $sbom = "$dist\deprudder-$version.cdx.json"
     [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip,
         [System.IO.Compression.CompressionLevel]::Optimal, $true)
     Copy-Item -LiteralPath 'target\deprudder.jar' -Destination $jar
-    $digests = foreach ($asset in @($jar,$zip)) {
+    $bom = Get-Content -LiteralPath 'target\bom.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($bom.bomFormat -cne 'CycloneDX' -or $bom.metadata.component.name -cne 'deprudder' -or
+        $bom.metadata.component.version -cne $version -or -not $bom.components.Count) {
+        throw 'Missing dependencies or incorrect CLI identity in release SBOM.'
+    }
+    Copy-Item -LiteralPath 'target\bom.json' -Destination $sbom
+    $digests = foreach ($asset in @($jar,$zip,$sbom)) {
         $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $([System.IO.Path]::GetFileName($asset))"
     }
@@ -75,6 +90,8 @@ try {
     if ($LASTEXITCODE -or ($report | ConvertFrom-Json).schema -ne 'devskipper.doctor.v1') { throw 'Installed doctor failed.' }
     & "$installed\DepRudder.exe" -C "$installed\examples\trading" setup --dry-run
     if ($LASTEXITCODE) { throw 'Setup preview failed.' }
+    & "$Jdk\bin\java.exe" -cp $jar "$PSScriptRoot\RuntimeSmoke.java" "$installed\DepRudder.exe"
+    if ($LASTEXITCODE) { throw 'Installed native runtime acceptance failed.' }
     Write-Host "Ready in $dist"
 } finally {
     Pop-Location

@@ -9,6 +9,12 @@ $env:GITHUB_REF_TYPE = 'tag'
 
 function Invoke-TestGitHub {
     $command = $args -join ' '
+    if ($args[0] -eq 'release' -and $args[1] -in @('create','edit')) {
+        $isPreview = $env:GITHUB_REF_NAME.Contains('-preview')
+        if (($args -contains '--prerelease') -ne $isPreview -or ($args -contains '--latest=false') -ne $isPreview) {
+            throw 'Preview flags do not match the tag.'
+        }
+    }
     if ($command -like 'api */commits/*') { return (git rev-parse HEAD) }
     if ($command -like 'release create *' -and $args -contains '--draft' -and $args -contains '--verify-tag') {
         $report.Add('draft')
@@ -35,7 +41,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 Push-Location $work
 try {
     New-Item -ItemType Directory -Path $payload | Out-Null
-    foreach ($name in @('deprudder-1.2.3.jar', 'DepRudder-1.2.3-windows-x64.zip')) {
+    foreach ($name in @('deprudder-1.2.3.jar', 'DepRudder-1.2.3-windows-x64.zip', 'deprudder-1.2.3.cdx.json')) {
         Set-Content -LiteralPath "$payload/$name" -Value $name
         $hash = (Get-FileHash -LiteralPath "$payload/$name").Hash.ToLowerInvariant()
         Add-Content -LiteralPath "$payload/SHA256SUMS" -Value "$hash  $name"
@@ -59,6 +65,26 @@ try {
         if ($_.Exception.Message -notlike 'GitHub asset verification failed*') { throw }
     }
     if (($report -join ',') -ne 'draft') { throw 'A failed check must leave the release unpublished' }
+    $report.Clear()
+    Add-Content -LiteralPath "$payload/deprudder-1.2.3.cdx.json" -Value damaged
+    try {
+        & "$PSScriptRoot/publish-release.ps1"
+        throw 'An invalid SBOM was accepted'
+    } catch {
+        if ($_.Exception.Message -cne 'Incorrect local checksum for deprudder-1.2.3.cdx.json') { throw }
+    }
+    if ($report.Count) { throw 'Bad local checksums must fail before publishing any files' }
+    $badDigest = $false
+    $payload = 'dist/v1.2.3-preview'
+    New-Item -ItemType Directory -Path $payload | Out-Null
+    foreach ($name in @('deprudder-1.2.3-preview.jar','DepRudder-1.2.3-preview-windows-x64.zip','deprudder-1.2.3-preview.cdx.json')) {
+        Set-Content -LiteralPath "$payload/$name" -Value $name
+        $hash = (Get-FileHash -LiteralPath "$payload/$name").Hash.ToLowerInvariant()
+        Add-Content -LiteralPath "$payload/SHA256SUMS" -Value "$hash  $name"
+    }
+    $env:GITHUB_REF_NAME = 'v1.2.3-preview'
+    & "$PSScriptRoot/publish-release.ps1"
+    if (($report -join ',') -ne 'draft,publish') { throw 'Verified preview must publish as a prerelease' }
     Write-Host 'Publishing checks passed.'
 } finally {
     Pop-Location

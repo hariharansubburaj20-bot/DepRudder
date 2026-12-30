@@ -6,6 +6,8 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-verify'
+      - 'v[0-9]+.[0-9]+.[0-9]+-preview'
+      - 'v[0-9]+.[0-9]+.[0-9]+-preview.[0-9]+'
   # Replay an existing tag without moving it if a push event was missed.
   workflow_dispatch:
 
@@ -39,12 +41,12 @@ jobs:
       - name: Check tag and build Windows ZIP and JAR
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-verify)?$') {
-            throw 'Select a stable version tag or its -verify rehearsal tag.'
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-verify|-preview(\.[0-9]+)?)?$') {
+            throw 'Select a stable, preview or rehearsal tag.'
           }
           $versionTag = $env:GITHUB_REF_NAME -creplace '-verify$', ''
           ./scripts/package-windows.ps1 -ExpectedTag $versionTag
-      - name: Upload, verify checksums and publish stable tags
+      - name: Upload, verify checksums and publish verified tags
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.5.0',
+    [ValidatePattern('^\d+\.\d+\.\d+(-preview(\.\d+)?)?$')][string]$Version = '0.5.0',
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\DepRudder\CLI'),
     [string]$AssetDirectory,
     [switch]$AddToPath

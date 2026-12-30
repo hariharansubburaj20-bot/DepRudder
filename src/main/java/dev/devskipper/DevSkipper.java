@@ -10,7 +10,7 @@ import java.util.*;
 import static dev.devskipper.YamlDocument.JSON;
 
 @Command(name = "deprudder", mixinStandardHelpOptions = true, versionProvider = DevSkipper.BuildVersion.class,
-        description = "Inspect a local Compose project and run just the services you need.",
+        description = "Inspect a local service graph and run just the services you need.",
         synopsisSubcommandLabel = "COMMAND", subcommandsRepeatable = false,
         footer = "%nStart here: deprudder init --details%n            deprudder plan trade-service")
 public final class DevSkipper implements Runnable {
@@ -26,12 +26,50 @@ public final class DevSkipper implements Runnable {
     Path directory = Path.of(".");
     @Option(names={"-f","--file"}, scope=ScopeType.INHERIT, description="Compose file relative to -C. Repeat in merge order.")
     List<Path> files = new ArrayList<>();
-    @Option(names="--profile", scope=ScopeType.INHERIT, description="Enable a Compose profile. Repeat to combine profiles. Default: all.")
+    @Option(names="--profile", scope=ScopeType.INHERIT, description="Select a manifest override or Compose profile. Repeat in order.")
     List<String> profiles = new ArrayList<>();
     @Option(names={"-p","--project-name"}, scope=ScopeType.INHERIT, description="Override the Compose project name.")
     String projectName;
     @Option(names="--no-color", scope=ScopeType.INHERIT, description="Use plain text.")
     boolean plain;
+
+    @Option(names="--trust", scope=ScopeType.INHERIT, description="Authorize reviewed manifest commands and lifecycle operations for this invocation.")
+    boolean trust;
+    @Option(names="--allow-host", scope=ScopeType.INHERIT, description="Allow probes to this exact host. Repeat as needed. Default: loopback IP literals.")
+    List<String> allowedHosts = new ArrayList<>();
+    @Option(names="--force", scope=ScopeType.INHERIT, description="Permit native process termination after graceful shutdown times out.")
+    boolean force;
+    @Option(names="--grpc-probe", scope=ScopeType.INHERIT, description="Absolute path to a trusted grpc_health_probe for gRPC over TLS.")
+    Path grpcProbe;
+
+    private RuntimeCommands runtime() throws IOException {
+        if (!files.isEmpty()) return null;
+        var project = RuntimeManifest.select(directory,profiles);
+        if (project == null) return null;
+        if (projectName!=null) throw new Problem("Set project.name in deprudder.yaml. Use -f for direct Compose options.");
+        var state = RuntimeState.of(project);
+        RuntimeProvider observer = s -> new RuntimeProvider.Status(s.runtime(),"observed","unknown",false,-1,"");
+        var registry = new RuntimeProvider.Registry(Map.of("process",new ProcessProvider(state.home(),force),
+                "external",observer,"docker-compose",new ComposeProvider(state.scope(),view()::line)),
+                new HealthProbe.Policy(trust,Set.copyOf(allowedHosts),grpcProbe));
+        return new RuntimeCommands(project,registry,state,view(),spec.commandLine().getOut());
+    }
+
+    @Command(name="discover", mixinStandardHelpOptions=true, description="Find project evidence without running scripts or contacting services.")
+    int discover(@Option(names="--root", description="Also inspect this directory relative to -C. Repeat for multiple repositories.") List<Path> roots,
+                 @Option(names="--json") boolean machine) throws IOException {
+        var paths = new ArrayList<Path>();
+        paths.add(directory);
+        if (roots!=null) roots.forEach(path -> paths.add(directory.resolve(path)));
+        var report = Discovery.scan(paths);
+        if (machine) json(report);
+        else {
+            view().line("  Candidates only. Confirm services and dependencies in deprudder.yaml.");
+            for (var c : report.candidates()) view().line("  " + c.root() + "  " + c.source() + "  " + c.kind() + "  " + c.confidence());
+            if (report.incomplete()) view().line("  Some paths were skipped due to permissions or scan limits.");
+        }
+        return 0;
+    }
 
     public static void main(String[] args) { System.exit(cli().execute(args)); }
 
@@ -43,7 +81,7 @@ public final class DevSkipper implements Runnable {
                 case IOException ignored -> "Cannot read the project or local workflow state. Check paths and permissions.";
                 case com.github.dockerjava.api.exception.DockerException ignored ->
                         "Docker operation failed. Check docker version, container status and the selected context.";
-                default -> "Unexpected " + e.getClass().getSimpleName() + ". Check the project and Docker configuration.";
+                default -> "Unexpected " + e.getClass().getSimpleName() + ". Check the project and runtime configuration.";
             };
             cmd.getErr().println("Error  " + ConsoleView.safe(message));
             return 1;
@@ -85,6 +123,11 @@ public final class DevSkipper implements Runnable {
     @Command(name="init", mixinStandardHelpOptions=true, description="Discover services, ports and dependencies offline. Read-only.")
     int init(@Option(names="--details", description="Show image, environment keys, networks and mount targets.") boolean details,
              @Option(names="--json", description="Print a machine-readable report.") boolean machine) throws IOException {
+        var generic = runtime();
+        if (generic!=null) return generic.describe(null,machine,details);
+        if (files.isEmpty() && profiles.isEmpty() && projectName==null &&
+                ProjectFile.discover(directory.toAbsolutePath().normalize(),profiles)==null)
+            return discover(List.of(),machine);
         var src = source();
         Project p = src.model;
         List<String> order = p.plan(null);
@@ -99,9 +142,11 @@ public final class DevSkipper implements Runnable {
         return v.problems(issues);
     }
 
-    @Command(name="plan", mixinStandardHelpOptions=true, description="Preview dependency order and readiness checks offline.")
+    @Command(name="plan", aliases="graph", mixinStandardHelpOptions=true, description="Preview dependency order and readiness checks offline.")
     int plan(@Parameters(paramLabel="SERVICE") String target,
              @Option(names="--json", description="Print a machine-readable plan.") boolean machine) throws IOException {
+        var generic = runtime();
+        if (generic!=null) return generic.describe(target,machine,false);
         var src = source();
         Project p = src.model;
         List<String> order = p.plan(target);
@@ -121,6 +166,14 @@ public final class DevSkipper implements Runnable {
     int setup(@Parameters(arity="0..1",paramLabel="SERVICE") String target,
               @Option(names={"--dry-run","--preview"},description="Review setup without writing files or starting containers.") boolean preview,
               @Option(names="--approve-jobs",description="Approve the listed migration and development data services.") boolean approveJobs) throws IOException {
+        var generic = runtime();
+        if (generic!=null) {
+            String selected = target==null ? generic.project().target() : target;
+            if (selected==null) throw new Problem("Specify a service or define project.target.");
+            if (preview) return generic.describe(selected,false,true);
+            generic.workflow().up(selected,120,false);
+            return 0;
+        }
         var src=source();
         var setup=Setup.load(src.file,src.model,target);
         var out=view();
@@ -175,11 +228,12 @@ public final class DevSkipper implements Runnable {
             description="Compare locally with an exported JSON baseline or a team's pinned snapshot. Nothing is uploaded.")
     int compare(@Option(names="--against", required=true, paramLabel="team|FILE") String against,
                 @Option(names="--url",description="Workspace origin for team comparison.") String origin,
-                @Option(names="--offline",description="Use a local file and skip Docker state.") boolean offline,
+                @Option(names="--offline",description="Use a local file and skip live state.") boolean offline,
                 @Option(names="--check",description="Exit 1 when a difference is found.") boolean check,
                 @Option(names="--json",description="Print differences and unknown fields as JSON.") boolean machine) throws IOException {
-        var src=source();
-        src.model.plan(null);
+        var generic = runtime();
+        var src = generic==null ? source() : null;
+        if (src!=null) src.model.plan(null);
         CloudSync.Capture baseline;
         if ("team".equals(against)) {
             if (offline) throw new Problem("For offline comparison use --against path/to/baseline.json.");
@@ -195,14 +249,14 @@ public final class DevSkipper implements Runnable {
             baseline=Comparison.read(directory.resolve(against));
         }
         Map<String,Engine.Instance> states=Map.of();
-        if (!offline) {
+        if (src!=null && !offline) {
             try (var engine=src.engine(src.compose())) { states=engine.snapshot(); }
             catch (Problem | com.github.dockerjava.api.exception.DockerException e) {
                 spec.commandLine().getErr().println("Live status unavailable. Runtime health remains unverified.");
             }
         }
-        var local=CloudSync.metadata(src.model,states);
-        if (!baseline.versions().isEmpty()) local=local.withVersions(Versions.read(src.file,src.model,projectEnvironment()));
+        var local=generic!=null ? generic.capture(offline,!baseline.versions().isEmpty(),projectEnvironment()) : CloudSync.metadata(src.model,states);
+        if (src!=null && !baseline.versions().isEmpty()) local=local.withVersions(Versions.read(src.file,src.model,projectEnvironment()));
         var comparison=Comparison.compare(baseline,local);
         if (machine) json(comparison); else comparison.print(view());
         return check && !comparison.differences().isEmpty()?1:0;
@@ -212,12 +266,14 @@ public final class DevSkipper implements Runnable {
             description="Review and send selected stack metadata to your workspace. No commands are received.")
     int sync(@Option(names="--url", description="Cloud origin. Defaults to DEPRUDDER_URL or http://127.0.0.1:8787.") String origin,
              @Option(names="--dry-run", description="Print only the upload payload and exit. No key or server required.") boolean preview,
-             @Option(names="--offline", description="Skip Docker Engine health checks.") boolean offline,
+             @Option(names="--offline", description="Skip live service checks.") boolean offline,
              @Option(names="--with-versions", description="Include numeric local tool and Flyway file versions.") boolean withVersions,
              @Option(names="--watch", description="Send changes every 30s and check in every five minutes.") boolean watch,
              @Option(names="--yes", description="Approve upload without prompting. Requires DEPRUDDER_SYNC_KEY.") boolean yes) throws IOException {
         String url = origin == null ? CloudSettings.origin() : origin;
         CloudSync.run(() -> {
+            var generic = runtime();
+            if (generic!=null) return generic.capture(offline,withVersions,projectEnvironment());
             var src = source();
             src.model.plan(null);
             Map<String,Engine.Instance> state = Map.of();
@@ -234,10 +290,10 @@ public final class DevSkipper implements Runnable {
         return 0;
     }
 
-    @Command(name="doctor", mixinStandardHelpOptions=true, description="Diagnose local toolchains, Compose dependencies, health and host ports.")
+    @Command(name="doctor", mixinStandardHelpOptions=true, description="Diagnose local toolchains, service dependencies, health and host ports.")
     int doctor(@Parameters(arity="0..1", paramLabel="SERVICE") String target,
                @Option(names="--json", description="Print a local diagnostic report as JSON.") boolean machine,
-               @Option(names="--offline", description="Skip live Docker and occupied host port probes.") boolean offline,
+               @Option(names="--offline", description="Skip runtime and network checks.") boolean offline,
                @Option(names="--tools-only", description="Check local build tools in the selected directory without Compose.") boolean tools) throws IOException {
         return diagnose(target, machine, offline, tools, false, false);
     }
@@ -257,7 +313,9 @@ public final class DevSkipper implements Runnable {
         if (tools && (target!=null || !files.isEmpty() || !profiles.isEmpty() || projectName!=null))
             throw new Problem("--tools-only checks the directory selected by -C. Omit Compose options and service names.");
         var env = projectEnvironment();
-        var result = Doctor.inspect(directory, files, profiles, projectName, target, offline, tools, env);
+        var generic = tools ? null : runtime();
+        var result = generic!=null ? generic.doctor(target,offline)
+                : Doctor.inspect(directory, files, profiles, projectName, target, offline, tools, env);
         if (machine) json(result.report());
         else result.print(view(), fix, apply);
         if (apply && !result.report().changes().isEmpty()) {
@@ -273,9 +331,11 @@ public final class DevSkipper implements Runnable {
         return result.report().hasErrors() ? 1 : 0;
     }
 
-    @Command(name="status", aliases="health", mixinStandardHelpOptions=true, description="Show container state, health and ownership.")
+    @Command(name="status", aliases="health", mixinStandardHelpOptions=true, description="Show service state, health and ownership.")
     int status(@Parameters(arity="0..1",paramLabel="SERVICE") String target,
                @Option(names="--json", description="Print a machine-readable snapshot.") boolean machine) throws IOException {
+        var generic = runtime();
+        if (generic!=null) return generic.status(target,machine);
         var src = source();
         List<String> keys = target == null ? List.copyOf(src.model.services().keySet()) : src.model.plan(target);
         var cli = src.compose();
@@ -317,6 +377,8 @@ public final class DevSkipper implements Runnable {
 
     private int launch(String target, int timeout, boolean restart) throws IOException {
         if (timeout < 1 || timeout > 86400) throw new Problem("Use --timeout between 1 and 86400 seconds.");
+        var generic = runtime();
+        if (generic!=null) { generic.workflow().up(target,timeout,restart); return 0; }
         var src = source();
         var issues = src.model.issues(src.model.plan(target));
         if (!issues.isEmpty()) return view().problems(issues);
@@ -331,8 +393,10 @@ public final class DevSkipper implements Runnable {
         return 0;
     }
 
-    @Command(name="down", mixinStandardHelpOptions=true, description="Release a workflow and stop only its unshared managed containers.")
+    @Command(name="down", mixinStandardHelpOptions=true, description="Release a workflow and stop only its unshared managed services.")
     int down(@Parameters(paramLabel="SERVICE") String target) throws IOException {
+        var generic = runtime();
+        if (generic!=null) { generic.workflow().down(target); return 0; }
         var src = source();
         var cli = src.compose();
         var v = view();
@@ -347,9 +411,11 @@ public final class DevSkipper implements Runnable {
     int logs(@Parameters(arity="0..1",paramLabel="SERVICE") String target,
              @Option(names="--all",description="Include all discovered services.") boolean all,
              @Option(names="--follow",description="Stream until interrupted.") boolean follow,
-             @Option(names="--tail",defaultValue="100",description="Lines per container (default 100).") int tail) throws IOException {
+             @Option(names="--tail",defaultValue="100",description="Lines per service (default 100).") int tail) throws IOException {
         if (all == (target != null)) throw new Problem("Choose one service or --all.");
         if (tail < 0 || tail > 100000) throw new Problem("Use --tail between 0 and 100000.");
+        var generic = runtime();
+        if (generic!=null) return generic.logs(target,tail,follow);
         var src = source();
         if (!all) src.model.service(target);
         var cli = src.compose();

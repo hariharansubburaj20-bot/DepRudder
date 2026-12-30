@@ -76,7 +76,8 @@ final class Comparison {
                 var node=JSON.treeToValue(n,CloudSync.Node.class);
                 if (node==null || !node.name().matches(NAME) || !names.add(node.name()) ||
                         !KINDS.contains(node.kind()) || !node.version().matches("(?:"+Versions.NUMBER+")?") ||
-                        !Set.of("healthy","unhealthy","stopped","running","unknown","starting").contains(node.state()) ||
+                        (node.runtime()!=null && !Set.of("process","external","docker-compose").contains(node.runtime())) ||
+                        !Set.of("reachable","ready","degraded","unreachable","healthy","unhealthy","stopped","running","unknown","starting").contains(node.state()) ||
                         node.missing()<0 || node.missing()>1000 || node.deps().size()>100 ||
                         node.deps().stream().anyMatch(d->!d.matches(NAME)) || node.ports().size()>20 ||
                         node.ports().stream().anyMatch(p->!p.matches("(?:[0-9]{1,5}:)?[0-9]{1,5}(?:/udp|/sctp)?"))) throw invalid();
@@ -119,6 +120,8 @@ final class Comparison {
                 continue;
             }
             compared++;
+            result.add(name,"Provider",Objects.requireNonNullElse(a.runtime(),"docker-compose"),
+                    Objects.requireNonNullElse(b.runtime(),"docker-compose"),true,"Review service runtime and ownership.");
             result.add(name,"Runtime",a.kind(),b.kind(),true,"Check the selected image or build context.");
             result.add(name,"Version",a.version(),b.version(),false,"Compare image tags and compatibility before changing the version.");
             result.add(name,"Ports",sorted(a.ports()),sorted(b.ports()),false,"Check client URLs and run deprudder doctor "+name+".");
@@ -127,8 +130,8 @@ final class Comparison {
             result.add(name,"Missing variables",a.missing(),b.missing(),b.missing()>a.missing(),
                     "Run deprudder doctor "+name+" locally to see variable names.");
             if (a.state().equals("unknown") || b.state().equals("unknown")) result.unknown.add(name+" health");
-            else result.add(name,"State",a.state(),b.state(),Set.of("unhealthy","stopped").contains(b.state()),
-                    "Review deprudder logs "+name+" --tail 50 before restarting.");
+            else result.add(name,"State",a.state(),b.state(),Set.of("unreachable","unhealthy","stopped").contains(b.state()),
+                    "Check deprudder doctor "+name+" and consult the service owner.");
         }
         for (String name:local.keySet()) result.add(name,"Service","absent","present",false,"Review profiles and Compose overrides.");
         result.changes.sort(Comparator.comparing(Difference::priority).thenComparing(Difference::service));

@@ -2,8 +2,8 @@
 set -eu
 version=${VERSION:-0.5.0}
 prefix=${PREFIX:-"$HOME/.local"}
-printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || exit 2
-case "$version" in *[!0-9.]*) exit 2 ;; esac
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-preview(\.[0-9]+)?)?$' || exit 2
+case "$version" in *[!0-9.preview-]*) exit 2 ;; esac
 case "$prefix" in /*) ;; *) echo "PREFIX must be an absolute path." >&2; exit 2 ;; esac
 base="https://github.com/hariharansubburaj20-bot/DepRudder/releases/download/v$version"
 mkdir -p "$prefix/lib"

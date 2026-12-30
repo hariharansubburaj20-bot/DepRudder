@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.0-preview - 2026-12-30
+
+This is an early preview for trusted local development. Use Java 21 and the [Docker-free example](https://github.com/hariharansubburaj20-bot/DepRudder/tree/v0.6.0-preview/examples/native). Review project commands before using `--trust`. Release workflows before upgrading. Detached child processes, remote lifecycle control and live gRPC interoperability remain outside the verified scope.
+
+- Add runtime manifests with native supervisors, observe-only endpoints, Compose mappings, profiles, readiness, discovery and shared workflows.
+- Add offline installation and hybrid integration tests, dependency updates, release SBOMs and a vulnerability gate.
+
 - DevSkipper is now DepRudder. The new `deprudder` command and the existing `devskipper` alias share the same workflow state.
 - Read `deprudder.yaml` and `DEPRUDDER_*` settings first. Existing setup files and workspace credentials still work.
 - New packages use the DepRudder name. Published DevSkipper releases retain their original filenames and version banners.

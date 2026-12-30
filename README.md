@@ -1,12 +1,36 @@
 # DepRudder CLI
 
-Run one local Docker Compose service and only what it needs. Preview the startup order, diagnose your environment and stop just the containers your workflow started.
+Plan, start and diagnose a service with its dependencies. Use native processes, Docker Compose, external endpoints or a combination. You can discover projects and run the native workflow with Java 21 alone.
+
+[Runtime guide](docs/runtimes.md) · [Process safety](docs/native-process.md) · [Runnable example](examples/native/deprudder.yaml)
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
+## Try without Docker
+
+Build this checkout with JDK 21 on PATH as described below. Read [Orders.java](examples/native/Orders.java) and its manifest first. The sample binds only to loopback and needs port 18743.
+
+```sh
+java -jar target/deprudder.jar -C examples/native discover
+java -jar target/deprudder.jar -C examples/native plan orders
+java -jar target/deprudder.jar -C examples/native doctor orders
+java -jar target/deprudder.jar -C examples/native up orders --trust
+java -jar target/deprudder.jar -C examples/native status
+java -jar target/deprudder.jar -C examples/native logs orders
+java -jar target/deprudder.jar -C examples/native down orders --trust
+```
+
+Open [order 42](http://127.0.0.1:18743/orders/42) between startup and shutdown. A stopped service before first use is expected. New manifest capabilities require a build of this branch. Old downloads only support Compose.
+
 ## Install the CLI
 
-DepRudder was previously called DevSkipper. Build from this branch for the new command, or use the existing v0.5.0 release under its original name. The CLI works locally without a Cloud account.
+DepRudder was previously called DevSkipper. The CLI works locally without a Cloud account.
+
+### Try v0.6.0-preview
+
+Download the [preview binaries, dependency inventory and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.6.0-preview). Check the SHA-256 digest before use. Run `java -jar deprudder-0.6.0-preview.jar --version` with Java 21 or extract the full Windows ZIP. The included orders example needs a JDK 21 on PATH. Use only trusted projects and release active workflows before changing versions.
+
+For the installers in this checkout, opt in with `-Version 0.6.0-preview` on Windows or `VERSION=0.6.0-preview` on Linux. Their default stays on the previous stable release.
 
 ### Build DepRudder from this checkout
 
@@ -217,7 +241,7 @@ Omit `--watch` for a single snapshot. Watch checks every 30 seconds and sends ch
 
 The upload includes service and dependency names, runtime family, numeric version hints, individual ports, health check presence, state and missing-variable counts. Ranges are omitted. It excludes file paths, raw Compose content, environment entries, logs and image references. Review names for sensitive information. Sync is outbound and opt-in. Other commands work independently of any workspace.
 
-## How lifecycle safety works
+## How Compose lifecycle safety works
 
 - Live startup uses the resolved Compose JSON model and checks it against the offline graph. Compose handles builds, networks and creation with `up --no-start --no-deps --no-recreate`. Docker Engine API calls start, inspect, log and stop individual containers.
 - A declared or image-defined health check must pass. A dependency marked `service_completed_successfully` must exit with code zero. With no health check, the CLI explicitly reports that readiness is unverified.
@@ -226,9 +250,9 @@ The upload includes service and dependency names, runtime family, numeric versio
 - To see sharing, run `up trade-service`, `up postgres`, then `down trade-service` in the example. PostgreSQL remains up until `down postgres`. Independently restarted or replaced containers are left alone. Avoid simultaneous manual Docker changes while a workflow is changing.
 - Existing containers keep their original configuration and image. Restart reuses them. If you change the image, port or configuration, release the workflow and use native Compose to deliberately rebuild or recreate the affected containers. To remove just the demo containers and network after releasing them, run `docker compose -f examples/trading/compose.yaml down` from the bundle root. This retains the database volume.
 
-## Supported scope
+## Compose scope
 
-Designed for local Compose projects with one container per service. The Windows build was exercised with Docker Desktop and Linux containers. The JAR targets Java 21 and also accepts local Unix socket contexts. Live use requires the Docker CLI, Compose with JSON config support, and Engine API 1.44 support. TCP, SSH and remote daemons are excluded.
+Designed for local Compose projects with one container per service. The Windows build was exercised with Docker Desktop and Linux containers. The JAR targets Java 21 and also accepts local Unix socket contexts. Live Compose use requires the Docker CLI, Compose with JSON config support, and Engine API 1.44 support. TCP, SSH and remote daemons are excluded.
 
 - Custom YAML merge tags, includes, extends, lifecycle hooks, external providers, scaled services and remote builds are outside this version. Startup selects the named service and required dependencies from the chosen profiles. Optional dependencies are skipped.
 - Offline checks support common .env assignments, defaults, required variables and passthrough keys. They are conservative about unbound variables. Complex nested expansions and multiline .env syntax may need simplification. Compose performs final validation. Health and service relationships come from Compose and Docker, without inferring undocumented calls from application code.
@@ -252,7 +276,7 @@ For the optional live Docker test, set `$env:DEVSKIPPER_DOCKER_TEST = '1'` and r
 
 To build the Windows ZIP, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` from a Windows x64 source checkout. It writes a Windows ZIP, a standalone JAR and SHA-256 checksums under `dist/v<VERSION>/`. See [Releasing](RELEASING.md) for patch instructions. The Windows executable is unsigned.
 
-Source lives under `src/main/java/dev/devskipper`. The Java entry point retains its original name for compatibility. Start with `DevSkipper` for the commands, `ComposeReader` and `Project` for discovery, and `Workflow` for lifecycle rules. `Engine` isolates Docker calls for testing. The sample under `examples/trading` has its own Maven project and Dockerfile.
+Source lives under `src/main/java/dev/devskipper`. The Java entry point retains its original name for compatibility. Start with `DevSkipper` for the commands, `RuntimeManifest` and `RuntimeProject` for configuration, `ServiceWorkflow` for scheduling and `RuntimeProvider` for capabilities. Both paths use `ServiceGraph`. The direct Compose path retains `ComposeReader`, `Project`, `Workflow` and `Engine`. The sample under `examples/trading` has its own Maven project and Dockerfile.
 
 ## License
 

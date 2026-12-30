@@ -16,7 +16,14 @@ final class CloudSync {
     private static final long HEARTBEAT = Duration.ofMinutes(5).toNanos();
 
     record Node(String name, String kind, String version, List<String> ports, List<String> deps,
-                boolean check, String state, long missing) {}
+                boolean check, String state, long missing,
+                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                String runtime) {
+        Node(String name, String kind, String version, List<String> ports, List<String> deps,
+             boolean check, String state, long missing) {
+            this(name,kind,version,ports,deps,check,state,missing,null);
+        }
+    }
     record Capture(List<Node> services,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
                    Map<String,String> versions) {
