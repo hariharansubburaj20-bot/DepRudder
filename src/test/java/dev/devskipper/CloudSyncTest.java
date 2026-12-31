@@ -51,6 +51,26 @@ class CloudSyncTest {
         assertEquals("https://example.org/api/ingest",CloudSync.endpoint("https://example.org/").toString());
     }
 
+    @Test void runtimeSyncChecksCompatibilityBeforeSendingCredentialsOrMetadata() throws Exception {
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var requests=new java.util.concurrent.CopyOnWriteArrayList<String>();
+        server.createContext("/",exchange->{
+            requests.add(exchange.getRequestMethod()+" "+exchange.getRequestURI()+" "+
+                    exchange.getRequestHeaders().containsKey("Authorization")+" "+exchange.getRequestBody().readAllBytes().length);
+            exchange.sendResponseHeaders(404,-1);
+            exchange.close();
+        });
+        server.start();
+        try (var client=java.net.http.HttpClient.newHttpClient()) {
+            var endpoint=CloudSync.endpoint("http://127.0.0.1:"+server.getAddress().getPort());
+            var node=new CloudSync.Node("app","Application","",List.of(),List.of(),false,"unknown",0,"process",List.of());
+            var capture=new CloudSync.Capture(List.of(node));
+            var error=assertThrows(Problem.class,()->CloudSync.send(client,endpoint,"secret",capture,null,false));
+            assertTrue(error.getMessage().contains("Update the server"));
+            assertEquals(List.of("GET /api/capabilities false 0"),requests);
+        } finally { server.stop(0); }
+    }
+
     @Test void staleHeartbeatResendsAndRevocationStopsWithoutRetry() throws Exception {
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         var count=new AtomicInteger();

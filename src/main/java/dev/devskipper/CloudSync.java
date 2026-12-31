@@ -18,11 +18,14 @@ final class CloudSync {
     record Node(String name, String kind, String version, List<String> ports, List<String> deps,
                 boolean check, String state, long missing,
                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                String runtime) {
+                String runtime,
+                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                List<String> optionalDeps) {
         Node(String name, String kind, String version, List<String> ports, List<String> deps,
              boolean check, String state, long missing) {
-            this(name,kind,version,ports,deps,check,state,missing,null);
+            this(name,kind,version,ports,deps,check,state,missing,null,null);
         }
+        boolean knownMissing() { return !"process".equals(runtime) || optionalDeps!=null; }
     }
     record Capture(List<Node> services,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
@@ -128,6 +131,22 @@ final class CloudSync {
         }
     }
 
+    // Ask without credentials or project data. Older receivers use a strict schema.
+    private static void requireRuntimeSupport(HttpClient client, URI endpoint) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(endpoint.resolve("/api/capabilities"))
+                .timeout(Duration.ofSeconds(8)).GET().build();
+        var response = client.send(request,HttpResponse.BodyHandlers.ofInputStream());
+        try (var in = response.body()) {
+            int status = response.statusCode();
+            if (status==429 || status>=500) throw new IOException("Capability check unavailable.");
+            if (status==200) {
+                var body=JSON.readTree(in.readNBytes(2049));
+                if (body!=null && body.path("runtimeSnapshots").asInt(0)>=2) return;
+            }
+            throw new Problem("This server does not confirm runtime snapshot v2 support. Update the server or use sync --dry-run locally. No snapshot sent.");
+        }
+    }
+
     static String send(HttpClient client, URI endpoint, String token, Capture capture, String heartbeat,
                        boolean watch) throws IOException, InterruptedException {
         int attempt=0;
@@ -139,6 +158,8 @@ final class CloudSync {
                     .POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
             int code=0;
             try {
+                if (heartbeat==null && capture.services().stream().anyMatch(n -> n.optionalDeps()!=null))
+                    requireRuntimeSupport(client,endpoint);
                 var response = client.send(request,HttpResponse.BodyHandlers.ofInputStream());
                 code = response.statusCode();
                 try (var in = response.body()) {

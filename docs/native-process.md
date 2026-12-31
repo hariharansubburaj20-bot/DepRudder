@@ -65,7 +65,13 @@ These are configuration examples. Install the required runtime and check that th
 
 Each running service has one small Java supervisor. Its classpath comes from the same CLI installation. The supervisor has a 48 MiB Java heap ceiling plus JVM overhead. It holds a file lock under `~/.deprudder/runtime/<checkout-id>/<service-id>/` and accepts a stop request for the active run only. It opens no control port. The launcher passes command, working directory and environment over a private pipe. The state file records a run ID, PID, process start time, lifecycle state and exit code. Use a private local home directory with OS permissions that exclude other users.
 
-The supervisor keeps the original process handle and tracks observed child processes. Closing the CLI leaves the supervisor running. An unexpected exit is recorded as `exited`. Review the exit code and logs, then use `up` to start it again. There is no automatic crash retry. A missing supervisor with a potentially live original PID produces `unknown`. DepRudder refuses to take over or terminate it by PID. Establish ownership using your OS tools, close the application through its own interface and recheck status. Avoid manually editing or deleting active state.
+The supervisor keeps the original process handle and tracks observed child processes. Closing the CLI leaves the supervisor running. An unexpected application exit is recorded as `exited`. Review the exit code and logs, then use `up` to start it again. There is no automatic crash retry.
+
+### Recover after losing the supervisor
+
+1. Run `deprudder status orders` from the original checkout with the same profile. If startup is still in progress, wait and recheck. If the supervisor disappeared while the original process may still be alive, the state is `unknown`.
+2. Confirm the application’s identity and inspect its children using OS tools. Close the application through its own controls. DepRudder refuses to take over or terminate a process by stored PID, even with `--force`. Keep the local state files intact.
+3. Recheck status. Once the original process is gone and you have checked for remaining children, release the workflow with `deprudder down orders --trust` before starting again. If ownership remains uncertain, leave the workflow in place and contact the process owner.
 
 Windows shutdown requests EOF on stdin. Programs which ignore EOF can require explicit force. On systems supporting normal process termination, shutdown also requests it for the tracked tree. An explicit force request takes effect after the configured grace period. Child discovery uses process snapshots. Very fast forks, detached daemons, inaccessible process metadata and abrupt supervisor termination can leave untracked descendants. Use an external service manager where OS-level process containment or restart across reboot is required.
 

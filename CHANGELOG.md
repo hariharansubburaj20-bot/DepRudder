@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.0-preview.2 - 2026-12-31
+
+- Preserve optional dependency names in runtime snapshots. A change from required to optional now fails `compare --check`. Older runtime snapshots show unknown information where comparison would be misleading.
+- Count missing native environment references once per name without including environment names or values in snapshots.
+- Check server support before sending new runtime data. Upgrade the receiver first or use `sync --offline --dry-run` locally. Existing Compose sync remains compatible.
+- Improve recovery guidance and preserve ownership checks when a native supervisor exits unexpectedly. Review [native process limits](https://github.com/hariharansubburaj20-bot/DepRudder/blob/v0.6.0-preview.2/docs/native-process.md) before switching versions.
+
 ## 0.6.0-preview - 2026-12-30
 
 This is an early preview for trusted local development. Use Java 21 and the [Docker-free example](https://github.com/hariharansubburaj20-bot/DepRudder/tree/v0.6.0-preview/examples/native). Review project commands before using `--trust`. Release workflows before upgrading. Detached child processes, remote lifecycle control and live gRPC interoperability remain outside the verified scope.

@@ -81,6 +81,13 @@ final class Comparison {
                         node.missing()<0 || node.missing()>1000 || node.deps().size()>100 ||
                         node.deps().stream().anyMatch(d->!d.matches(NAME)) || node.ports().size()>20 ||
                         node.ports().stream().anyMatch(p->!p.matches("(?:[0-9]{1,5}:)?[0-9]{1,5}(?:/udp|/sctp)?"))) throw invalid();
+                if (node.optionalDeps()!=null) {
+                    if (node.runtime()==null || !n.path("optionalDeps").isArray() ||
+                            node.optionalDeps().size()>node.deps().size() ||
+                            !node.deps().containsAll(node.optionalDeps()) ||
+                            new HashSet<>(node.optionalDeps()).size()!=node.optionalDeps().size()) throw invalid();
+                    for (var dep : n.get("optionalDeps")) if (!dep.isTextual()) throw invalid();
+                }
                 nodes.add(node);
             }
             return new CloudSync.Capture(nodes,versions);
@@ -126,9 +133,16 @@ final class Comparison {
             result.add(name,"Version",a.version(),b.version(),false,"Compare image tags and compatibility before changing the version.");
             result.add(name,"Ports",sorted(a.ports()),sorted(b.ports()),false,"Check client URLs and run deprudder doctor "+name+".");
             result.add(name,"Dependencies",sorted(a.deps()),sorted(b.deps()),true,"Review depends_on and run deprudder plan "+name+".");
+            if (a.optionalDeps()!=null && b.optionalDeps()!=null)
+                result.add(name,"Optional dependencies",sorted(a.optionalDeps()),sorted(b.optionalDeps()),true,
+                        "Review depends-on and optional-depends-on before starting the service.");
+            else if ((a.runtime()!=null || b.runtime()!=null) && (!a.deps().isEmpty() || !b.deps().isEmpty()))
+                result.unknown.add(name+" dependency types");
             result.add(name,"Health check",a.check(),b.check(),a.check(),"Check the health probe and readiness conditions.");
-            result.add(name,"Missing variables",a.missing(),b.missing(),b.missing()>a.missing(),
-                    "Run deprudder doctor "+name+" locally to see variable names.");
+            if (a.knownMissing() && b.knownMissing())
+                result.add(name,"Missing variables",a.missing(),b.missing(),b.missing()>a.missing(),
+                        "Run deprudder doctor "+name+" locally to see variable names.");
+            else result.unknown.add(name+" missing variables");
             if (a.state().equals("unknown") || b.state().equals("unknown")) result.unknown.add(name+" health");
             else result.add(name,"State",a.state(),b.state(),Set.of("unreachable","unhealthy","stopped").contains(b.state()),
                     "Check deprudder doctor "+name+" and consult the service owner.");

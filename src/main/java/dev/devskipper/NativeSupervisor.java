@@ -10,14 +10,19 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 /** Separate JVM, no listening port. The caller supplies a fresh generation and a private state directory. */
 final class NativeSupervisor {
     private final Process root;
+    private final Instant rootBirth;
     private final Map<ProcessHandle,Instant> children = new LinkedHashMap<>();
 
-    private NativeSupervisor(Process root) { this.root = root; }
+    private NativeSupervisor(Process root) {
+        this.root = root;
+        this.rootBirth = root.info().startInstant().orElse(null);
+    }
 
     public static void main(String[] args) throws Exception {
-        Path dir = Path.of("").toAbsolutePath();
+        var input = new DataInputStream(System.in);
+        Path dir = Path.of(input.readUTF());
         UUID id = UUID.fromString(args[0]);
-        NativeCommand command = NativeCommand.receive(System.in);
+        NativeCommand command = NativeCommand.receive(input);
         try (var channel = NativeProcess.lockChannel(dir); var lock = channel.tryLock()) {
             if (lock == null || Files.exists(dir.resolve(id + ".stop"))) return;
             var output = new NativeLogs(dir, command.masks());
@@ -32,7 +37,7 @@ final class NativeSupervisor {
 
     private void watch(Path dir, UUID id, NativeLogs output) throws IOException, InterruptedException {
         var capture = Thread.ofPlatform().daemon().name("native-output").start(() -> output.capture(root.getInputStream()));
-        long born = root.info().startInstant().map(Instant::toEpochMilli).orElse(0L);
+        long born = rootBirth == null ? 0L : rootBirth.toEpochMilli();
         var run = new NativeProcess.Run(id, root.pid(), born, "running", -1);
         Path request = run.request(dir);
         run.save(dir);
@@ -78,14 +83,24 @@ final class NativeSupervisor {
 
     /** Remember observed descendants across reparenting. Never look up a process by an on-disk PID. */
     private boolean alive() {
-        children.keySet().removeIf(child -> !child.isAlive());
-        if (root.isAlive()) root.descendants().forEach(this::remember);
-        else for (var child : List.copyOf(children.keySet())) child.descendants().forEach(this::remember);
+        children.entrySet().removeIf(entry -> !sameProcess(entry.getKey(), entry.getValue()));
+        if (root.isAlive() && rootBirth != null) observeChildren(root.toHandle(), rootBirth);
+        for (var entry : List.copyOf(children.entrySet())) observeChildren(entry.getKey(), entry.getValue());
         return root.isAlive() || !children.isEmpty();
     }
 
-    private void remember(ProcessHandle child) {
-        if (!children.containsKey(child)) child.info().startInstant().ifPresent(birth -> children.put(child, birth));
+    private static boolean sameProcess(ProcessHandle handle, Instant birth) {
+        return handle.isAlive() && handle.info().startInstant().filter(birth::equals).isPresent();
+    }
+
+    private void observeChildren(ProcessHandle parent, Instant parentBirth) {
+        // A Windows parent PID can outlive the original parent in a process table entry.
+        // Check each generation before following it, including after reparenting.
+        parent.children().forEach(child -> {
+            if (children.containsKey(child) || !sameProcess(parent, parentBirth)) return;
+            child.info().startInstant().filter(birth -> !birth.isBefore(parentBirth))
+                    .ifPresent(birth -> children.put(child, birth));
+        });
     }
 
     private void shutdown(int timeout, boolean force) throws IOException {
@@ -106,8 +121,7 @@ final class NativeSupervisor {
     private void signal(boolean force) {
         for (var entry : children.entrySet()) {
             var child = entry.getKey();
-            if (child.isAlive() && child.info().startInstant().filter(entry.getValue()::equals).isPresent())
-                signal(child, force);
+            if (sameProcess(child, entry.getValue())) signal(child, force);
         }
         if (root.isAlive()) signal(root.toHandle(), force);
     }

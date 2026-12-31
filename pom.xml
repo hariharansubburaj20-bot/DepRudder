@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.devskipper</groupId>
   <artifactId>deprudder</artifactId>
-  <version>0.6.0-preview</version>
+  <version>0.6.0-preview.2</version>
   <name>DepRudder</name>
   <description>Inspect and run local Docker Compose services with their dependencies.</description>
   <licenses>

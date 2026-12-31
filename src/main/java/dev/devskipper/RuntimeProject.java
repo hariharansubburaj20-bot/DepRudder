@@ -22,6 +22,19 @@ record RuntimeProject(Path root, String name, String target, Map<String,Service>
             while (refs.find()) checkVariable(refs.group(1));
             if (refs.replaceAll("").contains("$"+"{")) throw new Problem("Use dollar-brace NAME references only.");
         }
+        int missing() {
+            // Count references by name. Never expand or serialize a secret for diagnostics.
+            Set<String> absent = new HashSet<>();
+            for (String value : environment.values()) {
+                var refs = REF.matcher(value);
+                while (refs.find()) {
+                    String name = refs.group(1);
+                    String current = System.getenv(name);
+                    if (current == null || current.isEmpty()) absent.add(name);
+                }
+            }
+            return absent.size();
+        }
         Map<String,String> resolve() {
             var result = new LinkedHashMap<String,String>();
             environment.forEach((key, value) -> result.put(key, REF.matcher(value).replaceAll(ref -> {
@@ -36,6 +49,7 @@ record RuntimeProject(Path root, String name, String target, Map<String,Service>
     record Service(String name, Binding binding, Map<String,String> dependencies,
                    List<Integer> ports, HealthProbe probe, int startup, int shutdown) {
         String runtime() { return binding.runtime(); }
+        int missing() { return binding instanceof Local local ? local.missing() : 0; }
         boolean required(String dep) { return "required".equals(dependencies.get(dep)); }
     }
 

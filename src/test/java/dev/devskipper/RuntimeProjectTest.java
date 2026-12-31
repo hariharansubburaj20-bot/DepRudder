@@ -30,6 +30,51 @@ class RuntimeProjectTest {
         Files.writeString(dir.resolve("deprudder.yaml"),"version: '1.0'\nproject: {name: shop}\nservices:\n"+services.indent(2));
     }
 
+    @Test void optionalEdgeChangesFailCheckAndOlderBaselinesStayUnknown() throws Exception {
+        String stack = """
+                cache: {runtime: external, health-check: {type: tcp, host: 127.0.0.1, port: 6379}}
+                orders: {runtime: process, command: [java], depends-on: [cache]}
+                """;
+        manifest(stack);
+        var path = dir.resolve("baseline.json");
+        String baseline = run(0,"sync","--offline","--dry-run");
+        Files.writeString(path,baseline);
+        manifest(stack.replace("depends-on","optional-depends-on"));
+        String[] args = {"compare","--against","baseline.json","--offline","--json","--check"};
+        assertTrue(run(1,args).contains("Optional dependencies"));
+        var legacy = YamlDocument.JSON.readTree(baseline);
+        for (var node:legacy.get("services"))
+            ((com.fasterxml.jackson.databind.node.ObjectNode)node).remove("optionalDeps");
+        Files.writeString(path,legacy.toString());
+        String unknown = run(0,args);
+        assertTrue(unknown.contains("orders dependency types"));
+        assertTrue(unknown.contains("orders missing variables"));
+        var service = (com.fasterxml.jackson.databind.node.ObjectNode)legacy.at("/services/1");
+        service.putArray("optionalDeps").add("invalid");
+        assertThrows(Problem.class, () -> Comparison.parse(legacy.toString().getBytes()));
+        service.putArray("optionalDeps").add("cache").add("cache");
+        assertThrows(Problem.class, () -> Comparison.parse(legacy.toString().getBytes()));
+    }
+
+    @Test void missingSettingsAreCountedOnceWithoutNamesOrValues() throws Exception {
+        String ref = "DR_TEST_MISSING_" + UUID.randomUUID().toString().replace("-","");
+        manifest("""
+                orders:
+                  runtime: process
+                  command: [java, -version]
+                  environment:
+                    ONE: {secret: %s}
+                    TWO: 'private-value-${%s}-${%s}-${%s_EXTRA}'
+                    PRESENT: {secret: PATH}
+                """.formatted(ref,ref,ref,ref));
+        assertTrue(run(1,"doctor","orders","--offline","--json").contains(ref));
+        String init = run(0,"init","--json");
+        String sync = run(0,"sync","--offline","--dry-run");
+        assertFalse((init+sync).contains(ref) || (init+sync).contains("private-value"));
+        assertEquals(2,YamlDocument.JSON.readTree(init).at("/project/services/orders/missing").asInt(-1));
+        assertEquals(2,Comparison.parse(sync.getBytes()).services().getFirst().missing());
+    }
+
     @Test void explicitSourcesAndProfilesKeepMetadataPrivate() throws Exception {
         manifest("""
                 db: {runtime: external, health-check: {type: tcp, host: db.invalid, port: 5432}}

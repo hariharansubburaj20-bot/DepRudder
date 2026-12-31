@@ -23,7 +23,7 @@ record RuntimeCommands(RuntimeProject project, Registry registry, RuntimeState s
             var caps = registry.forService(s).capabilities();
             services.put(name,Map.of("name",name,"runtime",s.runtime(),"kind","Application",
                     "dependencies",s.dependencies(),"healthcheck",s.probe()!=null,"ports",s.ports(),
-                    "issues",List.of(),"capabilities",caps));
+                    "issues",List.of(),"missing",s.missing(),"capabilities",caps));
             if (!machine) {
                 view.line("  " + name + "  " + s.runtime() + "  " + (s.probe()==null?"runtime status":s.probe().type()) +
                         (s.dependencies().isEmpty()?"":"  needs " + s.dependencies()));
@@ -136,8 +136,12 @@ record RuntimeCommands(RuntimeProject project, Registry registry, RuntimeState s
         for (var s : project.services().values()) {
             if (s.ports().size()>20 || s.dependencies().size()>100)
                 throw new Problem("Sync supports up to 20 ports and 100 dependencies per service.");
+            var deps = List.copyOf(s.dependencies().keySet());
+            int missing = s.missing();
+            if (missing>1000) throw new Problem("Sync supports up to 1000 missing settings per service.");
             nodes.add(new CloudSync.Node(s.name(),"Application","",s.ports().stream().map(Object::toString).toList(),
-                    List.copyOf(s.dependencies().keySet()),s.probe()!=null,offline?"unknown":states.get(s.name()).summary(),0,s.runtime()));
+                    deps,s.probe()!=null,offline?"unknown":states.get(s.name()).summary(),missing,s.runtime(),
+                    deps.stream().filter(dep -> !s.required(dep)).toList()));
         }
         var details = new LinkedHashMap<String,String>();
         if (versions) {

@@ -15,8 +15,20 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** Each foreground service has one lock-holding supervisor. CLI calls never signal a stored PID. */
 final class NativeProcess {
-    record Status(String state, long pid, long exitCode) {}
-    private static final Status ABSENT = new Status("stopped", 0, -1);
+    record Status(String state, long pid, long exitCode, boolean managed) {
+        String detail() {
+            if (!state.equals("unknown")) return "";
+            if (managed) return "The supervisor has not confirmed startup. Recheck status before retrying.";
+            return "Lost contact with the supervisor. Check ownership using OS tools. " +
+                    "If the original application is still running, close it through its own controls and recheck status. " +
+                    "Even --force requires a live supervisor.";
+        }
+
+        void requireKnown() {
+            if (state.equals("unknown")) throw new Problem(detail());
+        }
+    }
+    private static final Status ABSENT = new Status("stopped", 0, -1, false);
     private static final String LOCK = "supervisor.lock";
 
     record Run(UUID id, long pid, long born, String state, long code) {
@@ -62,19 +74,21 @@ final class NativeProcess {
         if (!NativeCommand.WINDOWS) Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
         var before = status(dir);
         if (before.state.equals("running")) return;
-        if (before.state.equals("unknown") || managed(dir)) throw unsafe();
+        before.requireKnown();
+        if (before.managed || managed(dir)) throw unsafe();
 
         var id = UUID.randomUUID();
         var java = Path.of(System.getProperty("java.home"), "bin", NativeCommand.WINDOWS ? "java.exe" : "java");
         var builder = new ProcessBuilder(java.toString(), "-Xms8m", "-Xmx48m", "-XX:+UseSerialGC",
                 "-cp", classPath(), NativeSupervisor.class.getName(), id.toString())
-                .directory(dir.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                // Windows holds the JVM's working directory open past release of the service lock.
+                .directory(java.getParent().toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         NativeCommand.restrict(builder, spec.cwd());
         Process worker;
         try {
             worker = builder.start();
-            spec.send(worker.getOutputStream());
+            configure(worker, dir, spec);
         } catch (IOException e) {
             throw new Problem("Could not launch the native supervisor. Check the Java runtime and command size.");
         }
@@ -92,6 +106,13 @@ final class NativeProcess {
         throw new Problem("Native startup timed out. A stop was requested. Inspect status before retrying.");
     }
 
+    static void configure(Process worker, Path dir, NativeCommand spec) throws IOException {
+        try (var out = new DataOutputStream(worker.getOutputStream())) {
+            out.writeUTF(dir.toAbsolutePath().toString());
+            spec.send(out);
+        }
+    }
+
     private static String classPath() {
         try {
             String path = Path.of(NativeSupervisor.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
@@ -107,28 +128,31 @@ final class NativeProcess {
         // this order so a fast exit cannot look like a stale PID with no result.
         boolean supervised = managed(dir);
         Run run = Run.read(dir);
-        if (run == null) return supervised ? new Status("unknown", 0, -1) : ABSENT;
+        if (run == null) return supervised ? new Status("unknown", 0, -1, true) : ABSENT;
         if (run.state.equals("running") && !supervised) {
             var current = ProcessHandle.of(run.pid);
             if (current.isEmpty()) return ABSENT;
             long birth = current.get().info().startInstant().map(Instant::toEpochMilli).orElse(0L);
             if (birth > 0 && run.born > 0 && birth != run.born) return ABSENT;
-            return new Status("unknown", run.pid, -1);
+            return new Status("unknown", run.pid, -1, false);
         }
-        return new Status(run.state, run.pid, run.code);
+        return new Status(run.state, run.pid, run.code, supervised);
     }
 
     static void stop(Path dir, int timeoutSeconds, boolean force) throws IOException {
         Run run = Run.read(dir);
-        if (status(dir).state.equals("unknown")) throw unsafe();
-        if (run == null || !managed(dir)) return;
+        // A second, independent lock check could mistake supervisor loss for successful shutdown.
+        var current = status(dir);
+        current.requireKnown();
+        if (!current.managed) return;
+        if (run == null) throw unsafe();
         Path request = run.request(dir);
         write(request, Math.max(0, timeoutSeconds) + " " + force);
         long end = System.nanoTime() + SECONDS.toNanos(Math.max(0L, timeoutSeconds) + 5L);
         while (System.nanoTime() < end) {
             if (!managed(dir)) {
                 Files.deleteIfExists(request);
-                if (status(dir).state.equals("unknown")) throw unsafe();
+                status(dir).requireKnown();
                 return;
             }
             if (Files.notExists(request)) break;

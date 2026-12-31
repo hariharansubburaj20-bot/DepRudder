@@ -11,7 +11,7 @@ record ProcessProvider(Path root, boolean force) implements RuntimeProvider.Mana
 
     public Status status(Service s) throws IOException {
         var current = NativeProcess.status(directory(s));
-        return new Status(s.runtime(),current.state(),"unknown",NativeProcess.managed(directory(s)),current.exitCode(),"");
+        return new Status(s.runtime(),current.state(),"unknown",current.managed(),current.exitCode(),current.detail());
     }
 
     public void validate(Service s, boolean offline) throws IOException {
@@ -28,7 +28,7 @@ record ProcessProvider(Path root, boolean force) implements RuntimeProvider.Mana
             NativeProcess.validate(s.probe().command(),local.cwd());
         if (offline) return;
         var current = status(s);
-        if (current.state().equals("unknown")) throw new Problem("Process ownership uncertain. Inspect the supervisor and local state.");
+        if (current.state().equals("unknown")) throw new Problem(current.detail());
         if (!current.managed()) for (int port : s.ports()) {
             try (ServerSocket socket = new ServerSocket()) {
                 socket.setReuseAddress(false);
@@ -40,6 +40,7 @@ record ProcessProvider(Path root, boolean force) implements RuntimeProvider.Mana
     public void start(Service s, int seconds, boolean restart) throws IOException {
         var local = (Local)s.binding();
         var state = status(s);
+        if (state.state().equals("unknown")) throw new Problem(state.detail());
         if (restart && (!state.managed() || !state.state().equals("running"))) throw new Problem("Restart requires a running, supervised process.");
         if (restart) stop(s);
         if (restart || !state.managed()) NativeProcess.start(directory(s),local.command(),local.cwd(),local.resolve(),local.environment());

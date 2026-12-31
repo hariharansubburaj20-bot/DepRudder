@@ -135,6 +135,47 @@ class NativeProcessTest {
         }
     }
 
+    @Test void refusesToReleaseAfterSupervisorLossUntilOriginalApplicationCloses() throws Exception {
+        var provider = new ProcessProvider(tmp, true);
+        var local = new RuntimeProject.Local(command("survive"), tmp, Map.of());
+        var service = new RuntimeProject.Service("orders", local, Map.of(), List.of(), null, 5, 1);
+        var dir = Files.createDirectory(tmp.resolve(RuntimeState.key(service.name())));
+        var classes = Path.of(NativeSupervisor.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        // Keep our own Process handle so the test can interrupt only the supervisor it created.
+        Process supervisor = new ProcessBuilder(local.command().getFirst(), "-cp", classes.toString(),
+                NativeSupervisor.class.getName(), UUID.randomUUID().toString()).start();
+        try {
+            NativeProcess.configure(supervisor, dir, NativeCommand.prepare(local.command(), tmp, Map.of()));
+            for (int i = 0; i < 100 && !Files.exists(tmp.resolve("started")); i++) NativeProcess.pause();
+            assertTrue(Files.exists(tmp.resolve("started")));
+            for (int i = 0; i < 50 && NativeProcess.Run.read(dir) == null; i++) NativeProcess.pause();
+            assertEquals("running", provider.status(service).state());
+            supervisor.destroyForcibly().waitFor();
+
+            var lost = provider.status(service);
+            assertEquals("unknown", lost.state());
+            assertFalse(lost.managed());
+            assertTrue(lost.detail().contains("supervisor"));
+            assertEquals(lost.detail(), assertThrows(Problem.class, () -> provider.validate(service, false)).getMessage());
+            assertEquals(lost.detail(), assertThrows(Problem.class, () -> provider.stop(service)).getMessage());
+            assertEquals(lost.detail(), assertThrows(Problem.class, () -> provider.start(service, 5, false)).getMessage());
+            assertEquals("unknown", provider.status(service).state());
+        } finally {
+            Files.writeString(tmp.resolve("close"), "ok");
+            if (supervisor.isAlive()) supervisor.destroyForcibly().waitFor();
+        }
+        for (int i = 0; i < 100 && !"stopped".equals(provider.status(service).state()); i++) NativeProcess.pause();
+        assertTrue(Files.exists(tmp.resolve("closed")));
+        assertEquals("stopped", provider.status(service).state());
+        provider.stop(service);
+        try {
+            NativeProcess.start(dir, command("read"), tmp, Map.of());
+            assertTrue(provider.status(service).managed());
+        } finally {
+            provider.stop(service);
+        }
+    }
+
     @Test void rejectsTamperedIdentityEvenWithLiveSupervisor() throws Exception {
         NativeProcess.start(state(), command("read"), tmp, Map.of());
         var saved = NativeProcess.Run.read(state());
@@ -193,6 +234,12 @@ final class NativeInvocation {
 /** Uses the test JVM's own java binary. No installed runtimes, shell or network are required. */
 final class NativeTestApp {
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("survive")) {
+            Files.writeString(Path.of("started"), "ok");
+            for (int i = 0; i < 400 && !Files.exists(Path.of("close")); i++) Thread.sleep(50);
+            Files.writeString(Path.of("closed"), "ok");
+            return;
+        }
         if (args[0].equals("hang")) { Thread.sleep(30_000); return; }
         System.out.println(args[1]);
         System.out.println(Path.of("").toAbsolutePath().getFileName());
