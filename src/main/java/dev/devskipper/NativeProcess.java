@@ -82,18 +82,17 @@ final class NativeProcess {
         var builder = new ProcessBuilder(java.toString(), "-Xms8m", "-Xmx48m", "-XX:+UseSerialGC",
                 "-cp", classPath(), NativeSupervisor.class.getName(), id.toString())
                 // Windows holds the JVM's working directory open past release of the service lock.
-                .directory(java.getParent().toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD);
+                .directory(java.getParent().toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
         NativeCommand.restrict(builder, spec.cwd());
         Process worker;
+        long end = System.nanoTime() + SECONDS.toNanos(12);
         try {
             worker = builder.start();
-            configure(worker, dir, spec);
+            configure(worker, dir, spec, end);
         } catch (IOException e) {
             throw new Problem("Could not launch the native supervisor. Check the Java runtime and command size.");
         }
 
-        long end = System.nanoTime() + SECONDS.toNanos(12);
         while (System.nanoTime() < end) {
             boolean alive = worker.isAlive();
             Run run = Run.read(dir);
@@ -106,9 +105,18 @@ final class NativeProcess {
         throw new Problem("Native startup timed out. A stop was requested. Inspect status before retrying.");
     }
 
-    static void configure(Process worker, Path dir, NativeCommand spec) throws IOException {
-        try (var out = new DataOutputStream(worker.getOutputStream())) {
+    static void configure(Process worker, Path dir, NativeCommand spec, long deadline) throws IOException {
+        // A killed launcher releases its workflow lock. Do not send a runnable command until the
+        // supervisor owns the service lock, otherwise down could release the lease before startup.
+        try (var in = worker.getInputStream(); var out = new DataOutputStream(worker.getOutputStream())) {
             out.writeUTF(dir.toAbsolutePath().toString());
+            out.flush();
+            while (in.available() == 0) {
+                if (!worker.isAlive()) throw new Problem("Native supervisor could not reserve ownership. Check status.");
+                if (System.nanoTime() >= deadline) throw new Problem("Native supervisor startup timed out. Check status.");
+                pause();
+            }
+            if (in.read() != NativeSupervisor.RESERVED) throw unsafe();
             spec.send(out);
         }
     }

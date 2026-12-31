@@ -38,7 +38,7 @@ public class RuntimeSmoke {
         if (!ok) throw new AssertionError(message);
     }
 
-    private String cli(boolean success, String... args) throws Exception {
+    private ProcessBuilder launcher(String... args) {
         var command = new ArrayList<>(launcher);
         command.addAll(List.of("-C", project.toString()));
         command.addAll(List.of(args));
@@ -53,7 +53,11 @@ public class RuntimeSmoke {
             env.put("PATH", Path.of(JAVA).getParent() + java.io.File.pathSeparator + tools);
             env.put("DOCKER_HOST", "tcp://127.0.0.1:1");
         }
-        return invoke(builder, success, String.join(" ", args));
+        return builder;
+    }
+
+    private String cli(boolean success, String... args) throws Exception {
+        return invoke(launcher(args), success, String.join(" ", args));
     }
 
     private String docker(String... args) throws Exception {
@@ -204,7 +208,41 @@ public class RuntimeSmoke {
             for (Path p : paths.filter(Files::isRegularFile).toList())
                 check(!new String(Files.readAllBytes(p), UTF_8).contains(CANARY), "Secret persisted in " + p);
         }
-        if (!hybrid) failures(manifest, app, database, broker);
+        if (!hybrid) {
+            interruptSharedStartup(manifest, app, web, database, broker);
+            failures(manifest, app, database, broker);
+        }
+    }
+
+    private void interruptSharedStartup(String manifest, int app, int web, int database, int free) throws Exception {
+        // Delay only web readiness. Its process must be running before interrupting the launcher.
+        Files.writeString(config, manifest.replace("startup-timeout: 12", "startup-timeout: 90")
+                .replace(":" + web + "/health", ":" + free + "/health"));
+        try {
+            cli(true, "up", "app", "--trust");
+            String before = cli(true, "logs", "app", "--tail", "1");
+            check(before.contains("Ready app"), "No original service identity");
+            Process start = launcher("up", "web", "--trust").redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            try {
+                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+                while (start.isAlive() && !reachable(web) && System.nanoTime() < end) Thread.sleep(100);
+                check(reachable(web) && start.isAlive(), "Expected a partially started web service");
+                check(cli(false, "down", "web", "--trust").contains("Another DepRudder command"),
+                        "Concurrent release did not respect the project lock");
+                check(start.isAlive(), "Expected launcher to still be waiting");
+            } finally {
+                start.destroyForcibly();
+                check(start.waitFor(10, TimeUnit.SECONDS), "Launcher failed to exit");
+                cli(true, "down", "web", "--trust");
+            }
+            check(!reachable(web) && reachable(app), "Failed to release only the interrupted workflow");
+            check(before.equals(cli(true, "logs", "app", "--tail", "1")), "Shared process was replaced");
+        } finally {
+            cli(true, "down", "app", "--trust");
+        }
+        check(!reachable(app) && reachable(database), "Final release affected the wrong services");
+        System.out.println("Interrupted startup and shared dependency recovery passed.");
     }
 
     private void failures(String original, int app, int database, int free) throws Exception {
@@ -240,11 +278,14 @@ public class RuntimeSmoke {
         cli(false, "doctor", "cache", "--json");
         String large = "version: '1.0'\nproject: {name: large}\nservices:\n";
         var graph = new StringBuilder(large);
-        for (int i = 0; i < 500; i++)
+        for (int i = 0; i < 512; i++)
             graph.append("  n").append(i).append(": {runtime: process, command: [java, -version], depends-on: [")
                     .append(i == 0 ? "" : "n" + (i - 1) / 2).append("]}\n");
         Files.writeString(config, graph);
-        check(json("init", "--json").path("order").size() == 500, "Incomplete 500-service plan");
+        check(json("init", "--json").path("order").size() == 512, "Incomplete 512-service plan");
+        check(json("status", "--json").size() == 512, "Incomplete 512-service status");
+        Files.writeString(config, graph.append("  excess: {runtime: process, command: [java]}\n"));
+        check(cli(false, "init", "--json").contains("1 to 512"), "Accepted more than 512 services");
     }
 
     private void run() throws Exception {

@@ -25,10 +25,15 @@ jobs:
 
   release:
     needs: checks
+    if: >-
+      github.repository == 'hariharansubburaj20-bot/DepRudder' &&
+      github.event.repository.id == 1503232878 && !github.event.repository.private
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -46,6 +51,16 @@ jobs:
           }
           $versionTag = $env:GITHUB_REF_NAME -creplace '-verify$', ''
           ./scripts/package-windows.ps1 -ExpectedTag $versionTag
+          ./scripts/test-upgrade.ps1 -Candidate "dist/$versionTag"
+      - name: Attest CLI downloads and checksums
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          create-storage-record: false
+          subject-path: |
+            dist/v*/*.jar
+            dist/v*/*.zip
+            dist/v*/*.cdx.json
+            dist/v*/SHA256SUMS
       - name: Upload, verify checksums and publish verified tags
         shell: pwsh
         env:

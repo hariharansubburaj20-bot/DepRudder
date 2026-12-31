@@ -67,6 +67,12 @@ Each running service has one small Java supervisor. Its classpath comes from the
 
 The supervisor keeps the original process handle and tracks observed child processes. Closing the CLI leaves the supervisor running. An unexpected application exit is recorded as `exited`. Review the exit code and logs, then use `up` to start it again. There is no automatic crash retry.
 
+### Recover after interrupting the CLI
+
+The supervisor acquires its service lock before accepting a launch command. If the launcher exits before that exchange completes, the missing command cannot run later. Once the command has been delivered the service may continue starting. Use `status`, wait for startup to settle and run `down` on the original target with the original profile and `--trust`. This releases partial work while preserving services still needed by other workflows.
+
+If a shutdown client is interrupted, allow the configured grace period to finish, inspect `status` and retry `down` to release the workflow. An active supervisor can still act on the original request. If a different command holds the project lock, let it finish first. Avoid switching versions or deleting state during recovery.
+
 ### Recover after losing the supervisor
 
 1. Run `deprudder status orders` from the original checkout with the same profile. If startup is still in progress, wait and recheck. If the supervisor disappeared while the original process may still be alive, the state is `unknown`.

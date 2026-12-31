@@ -135,6 +135,54 @@ class NativeProcessTest {
         }
     }
 
+    @Test void interruptedShutdownStillAllowsExplicitRecovery() throws Exception {
+        try {
+            NativeProcess.start(state(), command("slow"), tmp, Map.of());
+            waitForLog("waiting");
+            var request = NativeProcess.Run.read(state()).request(state());
+            var result = new java.util.concurrent.FutureTask<Problem>(() ->
+                    assertThrows(Problem.class, () -> NativeProcess.stop(state(), 2, false)));
+            Thread client = Thread.startVirtualThread(result);
+            for (int i = 0; i < 50 && !Files.exists(request); i++) NativeProcess.pause();
+            assertTrue(Files.exists(request));
+            client.interrupt();
+            assertTrue(result.get(5, java.util.concurrent.TimeUnit.SECONDS).getMessage().contains("interrupted"));
+            // Allow the existing grace period to finish before requesting a forced stop.
+            for (int i = 0; i < 100 && Files.exists(request); i++) NativeProcess.pause();
+            assertFalse(Files.exists(request));
+            assertTrue(NativeProcess.managed(state()));
+            NativeProcess.stop(state(), 0, true);
+            assertEquals("stopped", NativeProcess.status(state()).state());
+        } finally {
+            NativeProcess.stop(state(), 0, true);
+        }
+    }
+
+    @Test void supervisorReservesOwnershipBeforeAcceptingLaunchAndAbortsOnLauncherLoss() throws Exception {
+        var classes = Path.of(NativeSupervisor.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        var dir = Files.createDirectory(state());
+        Process supervisor = new ProcessBuilder(command("read").getFirst(), "-cp", classes.toString(),
+                NativeSupervisor.class.getName(), UUID.randomUUID().toString()).start();
+        try {
+            try (var pipe = new DataOutputStream(supervisor.getOutputStream())) {
+                pipe.writeUTF(dir.toString());
+                pipe.flush();
+                // The launcher has not sent any command yet. A concurrent release must fail closed.
+                for (int i = 0; i < 50 && !NativeProcess.managed(dir); i++) NativeProcess.pause();
+                assertTrue(NativeProcess.managed(dir));
+                assertEquals("unknown", NativeProcess.status(dir).state());
+                assertThrows(Problem.class, () -> NativeProcess.stop(dir, 0, true));
+                // EOF between reservation and configuration simulates the launcher disappearing.
+            }
+            assertTrue(supervisor.waitFor(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("stopped", NativeProcess.status(dir).state());
+            assertNull(NativeProcess.Run.read(dir));
+            NativeProcess.stop(dir, 0, true);
+        } finally {
+            if (supervisor.isAlive()) supervisor.destroyForcibly().waitFor();
+        }
+    }
+
     @Test void refusesToReleaseAfterSupervisorLossUntilOriginalApplicationCloses() throws Exception {
         var provider = new ProcessProvider(tmp, true);
         var local = new RuntimeProject.Local(command("survive"), tmp, Map.of());
@@ -145,7 +193,8 @@ class NativeProcessTest {
         Process supervisor = new ProcessBuilder(local.command().getFirst(), "-cp", classes.toString(),
                 NativeSupervisor.class.getName(), UUID.randomUUID().toString()).start();
         try {
-            NativeProcess.configure(supervisor, dir, NativeCommand.prepare(local.command(), tmp, Map.of()));
+            NativeProcess.configure(supervisor, dir, NativeCommand.prepare(local.command(), tmp, Map.of()),
+                    System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10));
             for (int i = 0; i < 100 && !Files.exists(tmp.resolve("started")); i++) NativeProcess.pause();
             assertTrue(Files.exists(tmp.resolve("started")));
             for (int i = 0; i < 50 && NativeProcess.Run.read(dir) == null; i++) NativeProcess.pause();
@@ -241,6 +290,15 @@ final class NativeTestApp {
             return;
         }
         if (args[0].equals("hang")) { Thread.sleep(30_000); return; }
+        if (args[0].equals("slow")) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try { Thread.sleep(12_000); }
+                catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            }));
+            System.out.println("waiting");
+            Thread.sleep(30_000);
+            return;
+        }
         System.out.println(args[1]);
         System.out.println(Path.of("").toAbsolutePath().getFileName());
         System.err.println("stderr " + System.getenv("FIXTURE_KEY"));

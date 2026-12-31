@@ -26,11 +26,11 @@ Open [order 42](http://127.0.0.1:18743/orders/42) between startup and shutdown. 
 
 DepRudder was previously called DevSkipper. The CLI works locally without a Cloud account.
 
-### Try v0.6.0-preview.2
+### Try v0.6.0-preview.3
 
-Download the [preview binaries, dependency inventory and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.6.0-preview.2). Check the SHA-256 digest before use. Run `java -jar deprudder-0.6.0-preview.2.jar --version` with Java 21 or extract the full Windows ZIP. The included orders example needs a JDK 21 on PATH. Use only trusted projects and release active workflows before changing versions.
+Download the [preview binaries, dependency inventory and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.6.0-preview.3). Check the SHA-256 digest before use. Run `java -jar deprudder-0.6.0-preview.3.jar --version` with Java 21 or extract the full Windows ZIP. The included orders example needs a JDK 21 on PATH. Use only trusted projects and release active workflows before changing versions.
 
-For the installers in this checkout, opt in with `-Version 0.6.0-preview.2` on Windows or `VERSION=0.6.0-preview.2` on Linux. Their default stays on the previous stable release.
+For the installers in this checkout, opt in with `-Version 0.6.0-preview.3` on Windows or `VERSION=0.6.0-preview.3` on Linux. Their default stays on the previous stable release.
 
 ### Build DepRudder from this checkout
 

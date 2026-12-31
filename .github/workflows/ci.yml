@@ -34,14 +34,18 @@ jobs:
         run: ./scripts/scan-sbom.ps1
       - name: Install and run without Docker, root privileges or network access
         run: |
-          # Stock Temurin 21 JDK. Mount only the scripts and the shaded JAR.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 90 \
+            https://github.com/hariharansubburaj20-bot/DepRudder/releases/download/v0.5.0/devskipper-0.5.0.jar \
+            -o "$RUNNER_TEMP/legacy.jar"
+          chmod 644 "$RUNNER_TEMP/legacy.jar"
           docker run --rm --init --read-only --network none --cap-drop ALL \
             --security-opt no-new-privileges --user 10001:10001 \
             --tmpfs /tmp:rw,exec,mode=1777 -e HOME=/tmp/home --entrypoint sh \
+            --mount "type=bind,src=$RUNNER_TEMP/legacy.jar,dst=/legacy.jar,readonly" \
             --mount "type=bind,src=$PWD/scripts,dst=/scripts,readonly" \
             --mount "type=bind,src=$PWD/target/deprudder.jar,dst=/cli.jar,readonly" \
             eclipse-temurin@sha256:94b1944cddd1829ecf6adec6f7b0dd9eb8727320d91309cf053ee9429baf5630 \
-            scripts/test-offline.sh /cli.jar
+            -ec 'sh scripts/test-upgrade.sh /cli.jar /legacy.jar && sh scripts/test-offline.sh /cli.jar'
       - name: Run native applications with Kafka and an external PostgreSQL endpoint
         run: java -cp target/deprudder.jar scripts/RuntimeSmoke.java target/deprudder.jar --hybrid
       - name: Check the packaged CLI

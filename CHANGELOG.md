@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.0-preview.3 - 2027-01-01
+
+- Fix an interrupted startup race. The native supervisor now holds the service lock before receiving a runnable command. Releasing one workflow keeps services used by another workflow running.
+- Apply the 256-service dependency chain limit consistently, including graphs that declare shared prerequisites first. The local manifest limit remains 512 services.
+- Exercise offline installs, side-by-side Windows upgrades and rollback from the preview to v0.5.0. Run `down` for active workflows before switching versions. Stable installer defaults are unchanged.
+- Verify the GitHub build attestation for each download using the [release guide](https://github.com/hariharansubburaj20-bot/DepRudder/blob/v0.6.0-preview.3/RELEASING.md). The Windows executable does not carry an Authenticode publisher signature.
+
 ## 0.6.0-preview.2 - 2026-12-31
 
 - Preserve optional dependency names in runtime snapshots. A change from required to optional now fails `compare --check`. Older runtime snapshots show unknown information where comparison would be misleading.

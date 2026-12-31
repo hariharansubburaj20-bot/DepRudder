@@ -30,6 +30,17 @@ class RuntimeProjectTest {
         Files.writeString(dir.resolve("deprudder.yaml"),"version: '1.0'\nproject: {name: shop}\nservices:\n"+services.indent(2));
     }
 
+    @Test void chainLimitIncludesPreviouslyVisitedDependencies() throws Exception {
+        var services = new StringBuilder("s0: {runtime: process, command: [java]}\n");
+        for (int i = 1; i < 256; i++)
+            services.append("s" + i + ": {runtime: process, command: [java], depends-on: [s" + (i-1) + "]}\n");
+        manifest(services.toString());
+        assertEquals(256, RuntimeManifest.select(dir, List.of()).plan(null).size());
+        // The first dependency has already been visited when the deeper branch is reached.
+        manifest(services + "top: {runtime: process, command: [java], depends-on: [s0, s255]}\n");
+        assertTrue(run(1, "init").contains("chain exceeds 256"));
+    }
+
     @Test void optionalEdgeChangesFailCheckAndOlderBaselinesStayUnknown() throws Exception {
         String stack = """
                 cache: {runtime: external, health-check: {type: tcp, host: 127.0.0.1, port: 6379}}

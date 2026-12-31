@@ -12,11 +12,28 @@ A stable version tag is approval to **publish publicly**. [Release CLI](https://
 
 ## Package names
 
-For a public preview, use the full version such as `0.6.0-preview` or `0.6.0-preview.2` in Maven, the dated changelog and asset names. Push the matching annotated tag prefixed with `v`. The workflow publishes a GitHub prerelease with latest disabled. Keep the installer defaults on the stable version. The Windows executable metadata uses the numeric core and the version banner keeps the preview suffix. A separate stable version tag with `-verify` remains a draft rehearsal.
+For a public preview, use the full version such as `0.6.0-preview` or `0.6.0-preview.3` in Maven, the dated changelog and asset names. Push the matching annotated tag prefixed with `v`. The workflow publishes a GitHub prerelease with latest disabled. Keep the installer defaults on the stable version. The Windows executable metadata uses the numeric core and the version banner keeps the preview suffix. A separate stable version tag with `-verify` remains a draft rehearsal.
 
 Linux verification builds a CycloneDX 1.6 inventory with `-Psbom`, requires Trivy to recognize each component and rejects high and critical findings. It also runs an isolated offline installation and a hybrid Kafka workflow. Windows packaging tests the installed launcher.
 
 New builds produce `deprudder-<version>.jar`, `DepRudder-<version>-windows-x64.zip`, `deprudder-<version>.cdx.json` and `SHA256SUMS`. Both commands are available after installing a new build. The installers select the correct file from the checksum manifest for older releases. Never replace historical tags or rename their assets.
+
+## Verify provenance and practice rollback
+
+Starting with v0.6.0-preview.3, the public tag workflow signs GitHub build attestations for the JAR, Windows ZIP, CycloneDX inventory and checksum manifest. Verify the downloaded file against the repository, workflow and exact tag. Repeat for each file you use.
+
+```sh
+gh attestation verify deprudder-0.6.0-preview.3.jar --repo hariharansubburaj20-bot/DepRudder --source-ref refs/tags/v0.6.0-preview.3 --signer-workflow hariharansubburaj20-bot/DepRudder/.github/workflows/release.yml
+```
+
+Check SHA256SUMS too. The bundled Windows launchers are unsigned by Authenticode. No publisher certificate is configured. Follow your machine's software policy and select the standalone JAR if needed.
+
+Before switching versions, stop active workflows with the version that started them. Save a copy of any local configuration. Older versions do not understand runtime manifests. Keep those projects on a compatible version.
+
+- Windows packages install into version-specific folders. Restore the older folder's PATH entry, open a new shell and confirm `DevSkipper --version`. Remove only the unused preview folder after saving any changes you made inside it.
+- On Linux, reinstall v0.5.0 under the same prefix to switch the `devskipper` launcher back. This version predates the `deprudder` name. After verifying `devskipper --version`, remove the preview's managed `bin/deprudder` and its matching JAR under `lib/deprudder` if no other launcher needs it.
+
+CI exercises the actual v0.5.0 binary with pinned checksums. On a clean checkout run `scripts/test-upgrade.sh target/deprudder.jar /path/to/devskipper-0.5.0.jar` via sh, or `./scripts/test-upgrade.ps1 -Candidate dist/v0.6.0-preview.3` after Windows packaging. Use `-LegacyAssets` with a verified v0.5.0 directory for an offline Windows test. These checks use disposable locations and leave user PATH unchanged. See [runtime checks and measurements](docs/runtimes.md).
 
 ## Prepare the next version
 

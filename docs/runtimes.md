@@ -83,6 +83,7 @@ Use `setup --dry-run` and `setup --trust` with a configured project target. Revi
 - `health-check: {type: grpc, host: rpc.internal, port: 443}` requires an absolute `--grpc-probe` path to a trusted [grpc_health_probe](https://github.com/grpc-ecosystem/grpc-health-probe) and host approval. DepRudder requests TLS and interprets success as SERVING. The helper has its own trust configuration. Live gRPC interoperability is unverified.
 - A native `health-check: {type: command, command: [./check], timeout: 3}` requires `--trust`. Zero exit indicates readiness. Output is discarded. Use short foreground commands. Sync and compare skip command probes. Without a probe a running process has unknown readiness.
 - Limits are 512 services, chains of 256 and four workers for independent startup and status. Compose mutations serialize within a manifest. Required failures block dependents. Optional failures generate warnings. Shared dependencies survive until their last release.
+- As of 0.6.0-preview.3 the depth check counts the full chain through shared dependencies in every declaration order. If an older version accepted a longer chain, release that workflow with the original CLI before reducing its depth.
 - The readiness limit defaults to 120 seconds. The smaller of `--timeout` and the configured startup timeout applies. Probes default to 2 seconds and 350 ms between attempts. Positive `retries` limits additional attempts. DNS, process handshakes, individual nested Compose steps and builds can increase elapsed time. There is no automatic crash restart.
 - Use `logs --all` for a snapshot. Follow one managed service at a time. On partial startup inspect status and logs, then release the original target. Other branches might already be running. See [native process management](native-process.md) for shutdown behavior.
 - Keep the same checkout, user, profile, files and Docker context through shutdown. Release before changing them. Running processes are reused by name. Restart explicitly to apply process configuration changes. The local event log records requested actions, names and times. It is diagnostic evidence only.
@@ -108,3 +109,28 @@ java -cp target/deprudder.jar scripts/RuntimeSmoke.java target/deprudder.jar --h
 ```
 
 The shell check requires a Docker-free environment. The hybrid check requires local Docker, Compose and fixture images. It starts separate PostgreSQL, Kafka under Compose, a Java backend and a native HTTP frontend. It checks connectivity, Kafka's topic-list health check, HTTP traffic and ownership. It does not test message production or SQL transactions. Windows 11 x64, Ubuntu under WSL2 and isolated Linux JDK environments have run the native acceptance flow. Other editions, macOS and ARM64 remain unverified.
+
+## Preview 3 local measurements
+
+From the repository root after a build, use PowerShell 7 to collect one row per invocation.
+
+```powershell
+./scripts/benchmark-runtime.ps1 -Jar target/deprudder.jar -Runs 3
+```
+
+Each invocation starts a new JVM with a 128 MiB heap ceiling and two active processors. The script generates binary trees of stopped native services, runs `plan n0 --json` and `status n0 --json` and checks the results. The measured time includes JVM startup, manifest parsing and JSON output. No service is launched. Status reads local ownership records with four workers and performs no network probes.
+
+Windows 11 x64, Core i5-11320H, 8 GB RAM, Microsoft OpenJDK 21.0.13.1. All 24 commands succeeded. Numbers show medians across three runs per command and the highest observed process working set, sampled every 10 ms. CPU time sums work across threads. Other tasks shared this machine.
+
+| Services | Command | Wall ms | CPU ms | Peak MiB |
+| ---: | --- | ---: | ---: | ---: |
+| 10 | plan | 1430 | 1750 | 99.0 |
+| 10 | status | 1417 | 1766 | 92.9 |
+| 50 | plan | 1258 | 1859 | 81.8 |
+| 50 | status | 1370 | 1844 | 83.5 |
+| 120 | plan | 1452 | 2234 | 85.5 |
+| 120 | status | 1251 | 2125 | 87.4 |
+| 512 | plan | 1648 | 3453 | 103.3 |
+| 512 | status | 1477 | 3000 | 105.5 |
+
+In one separate Windows JAR acceptance run, starting two native HTTP services against a loopback TCP fixture took 3.83 s through readiness. Restarting the frontend took 3.74 s and releasing both took 2.16 s. These local samples cannot establish capacity for hundreds of running applications. Each active native service adds its own supervisor and application memory.

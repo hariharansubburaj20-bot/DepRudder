@@ -9,6 +9,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** Separate JVM, no listening port. The caller supplies a fresh generation and a private state directory. */
 final class NativeSupervisor {
+    static final int RESERVED = 1;
     private final Process root;
     private final Instant rootBirth;
     private final Map<ProcessHandle,Instant> children = new LinkedHashMap<>();
@@ -22,9 +23,13 @@ final class NativeSupervisor {
         var input = new DataInputStream(System.in);
         Path dir = Path.of(input.readUTF());
         UUID id = UUID.fromString(args[0]);
-        NativeCommand command = NativeCommand.receive(input);
         try (var channel = NativeProcess.lockChannel(dir); var lock = channel.tryLock()) {
             if (lock == null || Files.exists(dir.resolve(id + ".stop"))) return;
+            System.out.write(RESERVED);
+            System.out.flush();
+            NativeCommand command;
+            try { command = NativeCommand.receive(input); }
+            catch (EOFException launcherGone) { return; }
             var output = new NativeLogs(dir, command.masks());
             var tree = new NativeSupervisor(command.launch());
             try {
