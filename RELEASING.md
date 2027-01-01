@@ -23,7 +23,7 @@ New builds produce `deprudder-<version>.jar`, `DepRudder-<version>-windows-x64.z
 Starting with v0.6.0-preview.3, the public tag workflow signs GitHub build attestations for the JAR, Windows ZIP, CycloneDX inventory and checksum manifest. Verify the downloaded file against the repository, workflow and exact tag. Repeat for each file you use.
 
 ```sh
-gh attestation verify deprudder-0.6.0-preview.3.jar --repo hariharansubburaj20-bot/DepRudder --source-ref refs/tags/v0.6.0-preview.3 --signer-workflow hariharansubburaj20-bot/DepRudder/.github/workflows/release.yml
+gh attestation verify deprudder-0.6.0.jar --repo hariharansubburaj20-bot/DepRudder --source-ref refs/tags/v0.6.0 --signer-workflow hariharansubburaj20-bot/DepRudder/.github/workflows/release.yml
 ```
 
 Check SHA256SUMS too. The bundled Windows launchers are unsigned by Authenticode. No publisher certificate is configured. Follow your machine's software policy and select the standalone JAR if needed.
@@ -33,7 +33,7 @@ Before switching versions, stop active workflows with the version that started t
 - Windows packages install into version-specific folders. Restore the older folder's PATH entry, open a new shell and confirm `DevSkipper --version`. Remove only the unused preview folder after saving any changes you made inside it.
 - On Linux, reinstall v0.5.0 under the same prefix to switch the `devskipper` launcher back. This version predates the `deprudder` name. After verifying `devskipper --version`, remove the preview's managed `bin/deprudder` and its matching JAR under `lib/deprudder` if no other launcher needs it.
 
-CI exercises the actual v0.5.0 binary with pinned checksums. On a clean checkout run `scripts/test-upgrade.sh target/deprudder.jar /path/to/devskipper-0.5.0.jar` via sh, or `./scripts/test-upgrade.ps1 -Candidate dist/v0.6.0-preview.3` after Windows packaging. Use `-LegacyAssets` with a verified v0.5.0 directory for an offline Windows test. These checks use disposable locations and leave user PATH unchanged. See [runtime checks and measurements](docs/runtimes.md).
+CI exercises the actual v0.5.0 binary with pinned checksums. On a clean checkout run `scripts/test-upgrade.sh target/deprudder.jar /path/to/devskipper-0.5.0.jar` via sh, or `./scripts/test-upgrade.ps1 -Candidate dist/v0.6.0` after Windows packaging. Use `-LegacyAssets` with a verified v0.5.0 directory for an offline Windows test. These checks use disposable locations and leave user PATH unchanged. See [runtime checks and measurements](docs/runtimes.md).
 
 ## Prepare the next version
 
@@ -58,5 +58,5 @@ Use your authenticated Git client. Pushes made using another workflow's default 
 
 - To test the same build and upload without publishing, push a matching tag ending in `-verify`, for example `v0.5.1-verify`. The tag is public. The draft remains unpublished. Remove the rehearsal draft and its temporary tag after review.
 - If a stable push has no run, use `gh workflow run release.yml --ref v0.5.1` with the actual existing tag. This runs the same publishing path. Selecting a branch skips release jobs.
-- If a job fails, inspect the logs and the draft. Remove only a failed, unpublished draft before retrying. Keep its Git tag intact. A published release is never overwritten by this script. Use a new patch for corrections.
+- If the release API rejects creation, the job checks the remote tag and draft before another attempt. Only a complete draft for the correct channel with matching digests may proceed. If a job still fails, inspect the logs and draft. Remove only a failed, unpublished draft after confirming ownership and contents. Keep its Git tag intact. A published release is never overwritten by this script. Use a new patch for corrections.
 - For a local Windows build, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` in a clean checkout. Use `-OutputDirectory` with a new path for repeat builds. Verify downloaded files with `sha256sum -c SHA256SUMS` or PowerShell's `Get-FileHash -Algorithm SHA256`.

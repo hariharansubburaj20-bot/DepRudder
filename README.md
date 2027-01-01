@@ -20,17 +20,17 @@ java -jar target/deprudder.jar -C examples/native logs orders
 java -jar target/deprudder.jar -C examples/native down orders --trust
 ```
 
-Open [order 42](http://127.0.0.1:18743/orders/42) between startup and shutdown. A stopped service before first use is expected. New manifest capabilities require a build of this branch. Old downloads only support Compose.
+Open [order 42](http://127.0.0.1:18743/orders/42) between startup and shutdown. A stopped service before first use is expected. Runtime manifests require DepRudder 0.6.0 or a compatible preview. The old v0.5.0 binaries support Compose.
 
 ## Install the CLI
 
 DepRudder was previously called DevSkipper. The CLI works locally without a Cloud account.
 
-### Try v0.6.0-preview.3
+### Stable v0.6.0
 
-Download the [preview binaries, dependency inventory and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.6.0-preview.3). Check the SHA-256 digest before use. Run `java -jar deprudder-0.6.0-preview.3.jar --version` with Java 21 or extract the full Windows ZIP. The included orders example needs a JDK 21 on PATH. Use only trusted projects and release active workflows before changing versions.
+Download the [stable binaries, dependency inventory and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.6.0). Verify the [GitHub build attestation](RELEASING.md#verify-provenance-and-practice-rollback) and SHA-256 before use. Run `java -jar deprudder-0.6.0.jar --version` with Java 21 or extract the full Windows ZIP. The included orders example needs a JDK 21 on PATH. Use only trusted projects and release active workflows before changing versions.
 
-For the installers in this checkout, opt in with `-Version 0.6.0-preview.3` on Windows or `VERSION=0.6.0-preview.3` on Linux. Their default stays on the previous stable release.
+The installers below default to v0.6.0. Windows executables have no Authenticode signature. Choose the attested JAR if your device requires a publisher-signed executable. [Supported configurations and test coverage](docs/release-0.6.0.md).
 
 ### Build DepRudder from this checkout
 
@@ -54,28 +54,28 @@ Use JDK 21. The Maven wrapper downloads Maven and dependencies on the first buil
 
 Add the checkout directory to your PATH to use `deprudder` in another project. The standalone Java command is `java -jar target/deprudder.jar`. Both the source launchers and newly built packages also accept `devskipper`.
 
-### Use the published v0.5.0 binaries
+### Install from release downloads
 
 The published v0.5.0 files still identify themselves as **DevSkipper**. Use `devskipper` instead of `deprudder` with those files. Keep `devskipper.yaml` and the `DEVSKIPPER_` environment variable names until everyone using your project has upgraded.
 
-Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.5.0). You can also save and review one of the following scripts from the current branch. Each verifies the release SHA-256 before installing.
+Save and review the appropriate installer from the versioned release. Each verifies the SHA-256 before installing. Use `-Version 0.5.0` on Windows or `VERSION=0.5.0` on Linux only for the [original binaries](https://github.com/hariharansubburaj20-bot/DepRudder/releases/tag/v0.5.0).
 
-**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/main/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
+**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/v0.6.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
 
 ```powershell
-.\install.ps1 -Version 0.5.0 -InstallRoot 'D:\Tools\DevSkipper' -AddToPath
-devskipper --version
+.\install.ps1 -InstallRoot 'D:\Tools\DepRudder' -AddToPath
+deprudder --version
 ```
 
-**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/main/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
+**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DepRudder/v0.6.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
 
 ```sh
-VERSION=0.5.0 sh ./install.sh
+sh ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
-devskipper --version
+deprudder --version
 ```
 
-For a custom location set `PREFIX` to an absolute path before running the shell installer. To uninstall, remove the installed launcher files and versioned JAR from that prefix, or the installed version directory and its PATH entry on Windows. Your workflows stay in `~/.devskipper`.
+For a custom location set `PREFIX` to an absolute path before running the shell installer. To uninstall, remove the installed launcher files and versioned JAR from that prefix, or the installed version directory and its PATH entry on Windows. Compose workflow records stay in `~/.devskipper`. Runtime manifests use `~/.deprudder` for local state.
 
 ## Upgrading an existing project
 

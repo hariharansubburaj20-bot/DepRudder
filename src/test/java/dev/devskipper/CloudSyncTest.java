@@ -71,6 +71,86 @@ class CloudSyncTest {
         } finally { server.stop(0); }
     }
 
+    @Test void capabilityResponsesAreBoundedBeforeAnySync() throws Exception {
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var uploads=new AtomicInteger();
+        var replies=List.of("{\"runtimeSnapshots\":2}"+" ".repeat(2048),
+                "{\"runtimeSnapshots\":2} {}", "{\"runtimeSnapshots\":\"2\"}").iterator();
+        server.createContext("/api/capabilities",ex->{
+            try(ex) {
+                var data=replies.next().getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200,0);
+                ex.getResponseBody().write(data);
+            }
+        });
+        server.createContext("/api/ingest",ex->{
+            try(ex) { uploads.incrementAndGet(); ex.sendResponseHeaders(403,-1); }
+        });
+        server.start();
+        try(var client=HttpClient.newHttpClient()) {
+            var endpoint=CloudSync.endpoint("http://127.0.0.1:"+server.getAddress().getPort());
+            var node=new CloudSync.Node("api","Application","",List.of(),List.of(),false,"unknown",0,"process",List.of());
+            for(int i=0;i<3;i++)
+                assertThrows(Problem.class,()->CloudSync.send(client,endpoint,"test-key",new CloudSync.Capture(List.of(node)),null,false));
+            assertEquals(0,uploads.get());
+        } finally { server.stop(0); }
+    }
+
+    @Test void stalledResponseBodyRespectsRequestDeadline() throws Exception {
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        var headerSent=new java.util.concurrent.CountDownLatch(1);
+        server.createContext("/api/capabilities",ex->{
+            try(ex) {
+                ex.sendResponseHeaders(200,0);
+                ex.getResponseBody().write('{');
+                ex.getResponseBody().flush();
+                headerSent.countDown();
+                try { release.await(12, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                ex.getResponseBody().write("\"runtimeSnapshots\":2}".getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        server.createContext("/api/ingest",ex->{
+            try(ex) { ex.sendResponseHeaders(403,-1); }
+        });
+        server.start();
+        try(var client=HttpClient.newHttpClient()) {
+            var endpoint=CloudSync.endpoint("http://127.0.0.1:"+server.getAddress().getPort());
+            var node=new CloudSync.Node("api","Application","",List.of(),List.of(),false,"unknown",0,"process",List.of());
+            assertTimeout(java.time.Duration.ofSeconds(10), ()-> {
+                try {
+                    assertThrows(Problem.class,()->CloudSync.send(client,endpoint,"test-key",new CloudSync.Capture(List.of(node)),null,false));
+                    assertEquals(0,headerSent.getCount());
+                } finally { release.countDown(); }
+            });
+        } finally { server.stop(0); }
+    }
+
+    @Test void onlyOneCanonicalSnapshotAcknowledgementIsAccepted() throws Exception {
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var id=UUID.randomUUID().toString();
+        var good="{\"snapshot\":\""+id+"\"}";
+        var replies=List.of("{\"snapshot\":\""+"-".repeat(36)+"\"}",good+" {}",
+                good+" ".repeat(2048),"{\"snapshot\":0,\"snapshot\":\""+id+"\"}",good).iterator();
+        server.createContext("/api/ingest",ex->{
+            try(ex) {
+                ex.getRequestBody().readAllBytes();
+                var bytes=replies.next().getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200,bytes.length);
+                ex.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try(var client=HttpClient.newHttpClient()) {
+            var endpoint=CloudSync.endpoint("http://127.0.0.1:"+server.getAddress().getPort());
+            var capture=new CloudSync.Capture(List.of());
+            for(int i=0;i<4;i++)
+                assertThrows(Problem.class,()->CloudSync.send(client,endpoint,"test-key",capture,null,false));
+            assertEquals(id,CloudSync.send(client,endpoint,"test-key",capture,null,false));
+        } finally { server.stop(0); }
+    }
+
     @Test void staleHeartbeatResendsAndRevocationStopsWithoutRetry() throws Exception {
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         var count=new AtomicInteger();

@@ -17,16 +17,22 @@ function Invoke-TestGitHub {
     }
     if ($command -like 'api */commits/*') { return (git rev-parse HEAD) }
     if ($command -like 'release create *' -and $args -contains '--draft' -and $args -contains '--verify-tag') {
+        if ($simulate -eq 'unavailable' -and !$report.Count) {
+            $report.Add('failed')
+            throw 'Simulated server error'
+        }
         $report.Add('draft')
+        if ($simulate -eq 'lost-response') { throw 'Simulated lost response' }
         return
     }
     if ($command -like 'api */releases?per_page=*') {
+        if ($simulate -eq 'unavailable' -and $report.Count -eq 1) { return '[]' }
         $assets = foreach ($file in Get-ChildItem -LiteralPath $payload -File) {
             $hash = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
             @{ name = $file.Name; state = 'uploaded'; digest = "sha256:$hash" }
         }
         if ($badDigest) { $assets[0].digest = 'sha256:incorrect' }
-        return ConvertTo-Json -Depth 5 -InputObject @(@{ tag_name = $env:GITHUB_REF_NAME; draft = $true; assets = $assets })
+        return ConvertTo-Json -Depth 5 -InputObject @(@{ tag_name = $env:GITHUB_REF_NAME; name = "DepRudder $env:GITHUB_REF_NAME"; prerelease = $env:GITHUB_REF_NAME.Contains('-preview'); draft = $true; assets = $assets })
     }
     if ($command -like 'release edit *' -and $args -contains '--draft=false') {
         $report.Add('publish')
@@ -46,6 +52,7 @@ try {
         $hash = (Get-FileHash -LiteralPath "$payload/$name").Hash.ToLowerInvariant()
         Add-Content -LiteralPath "$payload/SHA256SUMS" -Value "$hash  $name"
     }
+    $simulate = ''
     $badDigest = $false
     $env:GITHUB_REF_NAME = 'v1.2.3-verify'
     & "$PSScriptRoot/publish-release.ps1"
@@ -57,6 +64,15 @@ try {
     if (($report -join ',') -ne 'draft,publish') { throw 'A verified stable release must publish' }
 
     $report.Clear()
+    $simulate = 'unavailable'
+    & "$PSScriptRoot/publish-release.ps1"
+    if (($report -join ',') -ne 'failed,draft,publish') { throw 'Missing draft must be retried' }
+    $report.Clear()
+    $simulate = 'lost-response'
+    & "$PSScriptRoot/publish-release.ps1"
+    if (($report -join ',') -ne 'draft,publish') { throw 'Ambiguous success created a duplicate' }
+    $report.Clear()
+    $simulate = ''
     $badDigest = $true
     try {
         & "$PSScriptRoot/publish-release.ps1"

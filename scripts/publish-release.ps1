@@ -29,13 +29,37 @@ function Assert-TagCommit {
     if ($commit -cne (git rev-parse HEAD)) { throw 'The remote tag changed during the build.' }
 }
 
+function Get-TagRelease {
+    $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
+    $releases | Where-Object { $_.tag_name -ceq $tag }
+}
+
+# An interrupted POST can leave a complete draft. Inspect it before retrying.
+# Never overwrite an existing upload or publish an unverified draft.
 Assert-TagCommit
-# A temporary draft keeps partial uploads out of public downloads.
-gh release create $tag --repo $repo --verify-tag --draft @flags --title "DepRudder $tag" --notes-file "$dir/release-notes.md" @paths
-$releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
-$draft = @($releases | Where-Object { $_.tag_name -ceq $tag -and $_.draft })
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+        gh release create $tag --repo $repo --verify-tag --draft @flags --title "DepRudder $tag" --notes-file "$dir/release-notes.md" @paths
+        break
+    } catch {
+        Start-Sleep -Seconds (2 * $attempt)
+        Assert-TagCommit
+        $found = @(Get-TagRelease)
+        if ($found.Count) {
+            if ($found.Count -ne 1 -or !$found[0].draft) { throw "Release already exists for $tag. Nothing overwritten." }
+            break
+        }
+        if ($attempt -eq 3) { throw }
+        Write-Warning "No release exists after failed draft creation. Retrying for $tag."
+    }
+}
+$draft = @(Get-TagRelease | Where-Object { $_.draft })
 if ($draft.Count -ne 1 -or $draft[0].assets.Count -ne $artifacts.Count) {
     throw "Expected one draft with exactly $($artifacts.Count) assets."
+}
+if ($draft[0].name -cne "DepRudder $tag" -or $draft[0].prerelease -ne $prerelease -or
+    (Compare-Object -ReferenceObject $artifacts -DifferenceObject @($draft[0].assets.name) -CaseSensitive)) {
+    throw 'Unexpected draft identity, channel or filenames.'
 }
 foreach ($asset in $draft[0].assets) {
     if (!$expected.ContainsKey($asset.name) -or $asset.state -ne 'uploaded' -or $asset.digest -cne $expected[$asset.name]) {

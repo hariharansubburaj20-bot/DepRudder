@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.0 - 2027-01-01
+
+- Plan and run native services and hybrid stacks with a reviewed `deprudder.yaml` on Windows and Linux x64. Docker remains optional for native workflows. Both command names and existing Compose projects continue to work.
+- Keep shared dependencies running while another workflow uses them. Recover from interrupted startup and restart services promptly after shutdown.
+- Bound workspace reads by size and deadline. Check runtime compatibility before sending credentials or metadata and reject ambiguous responses and invalid acknowledgements.
+- Installers now select v0.6.0. Run `down` with your existing version before switching. Retain the previous installation and project configuration for rollback.
+- Verify the four downloads with [GitHub build attestations and checksums](https://github.com/hariharansubburaj20-bot/DepRudder/blob/v0.6.0/RELEASING.md). The Windows executables have no Authenticode publisher signature.
+
 ## 0.6.0-preview.3 - 2027-01-01
 
 - Fix an interrupted startup race. The native supervisor now holds the service lock before receiving a runnable command. Releasing one workflow keeps services used by another workflow running.

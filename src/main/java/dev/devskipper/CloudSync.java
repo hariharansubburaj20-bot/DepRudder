@@ -1,5 +1,7 @@
 package dev.devskipper;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -131,20 +133,28 @@ final class CloudSync {
         }
     }
 
+    private static JsonNode reply(byte[] data) {
+        try {
+            return JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                    DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(data);
+        } catch (IOException ignored) {
+            throw new Problem("Invalid JSON response from the workspace.");
+        }
+    }
+
     // Ask without credentials or project data. Older receivers use a strict schema.
     private static void requireRuntimeSupport(HttpClient client, URI endpoint) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(endpoint.resolve("/api/capabilities"))
                 .timeout(Duration.ofSeconds(8)).GET().build();
-        var response = client.send(request,HttpResponse.BodyHandlers.ofInputStream());
-        try (var in = response.body()) {
-            int status = response.statusCode();
-            if (status==429 || status>=500) throw new IOException("Capability check unavailable.");
-            if (status==200) {
-                var body=JSON.readTree(in.readNBytes(2049));
-                if (body!=null && body.path("runtimeSnapshots").asInt(0)>=2) return;
-            }
-            throw new Problem("This server does not confirm runtime snapshot v2 support. Update the server or use sync --dry-run locally. No snapshot sent.");
+        var response = CloudResponse.read(client,request,2048);
+        int status = response.status();
+        if (status==429 || status>=500) throw new IOException("Capability check unavailable.");
+        if (status==200) {
+            var body=reply(response.body());
+            var version=body==null ? null : body.path("runtimeSnapshots");
+            if (version!=null && version.isIntegralNumber() && version.canConvertToInt() && version.intValue()>=2) return;
         }
+        throw new Problem("This server does not confirm runtime snapshot v2 support. Update the server or use sync --dry-run locally. No snapshot sent.");
     }
 
     static String send(HttpClient client, URI endpoint, String token, Capture capture, String heartbeat,
@@ -160,15 +170,14 @@ final class CloudSync {
             try {
                 if (heartbeat==null && capture.services().stream().anyMatch(n -> n.optionalDeps()!=null))
                     requireRuntimeSupport(client,endpoint);
-                var response = client.send(request,HttpResponse.BodyHandlers.ofInputStream());
-                code = response.statusCode();
-                try (var in = response.body()) {
-                    if (code==200) {
-                        var data = JSON.readTree(in.readNBytes(2049));
-                        var ack = data==null ? "" : data.path("snapshot").asText("");
-                        if (!ack.matches("[0-9a-f-]{36}")) throw new Problem("Invalid snapshot acknowledgement.");
-                        return ack;
-                    }
+                var response = CloudResponse.read(client,request,2048);
+                code = response.status();
+                if (code==200) {
+                    var data = reply(response.body());
+                    var ack = data==null ? null : data.path("snapshot").textValue();
+                    if (ack==null || !ack.matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"))
+                        throw new Problem("Invalid snapshot acknowledgement.");
+                    return ack;
                 }
             } catch (IOException ignored) {
                 if (!watch || attempt>=4) throw new Problem("Sync unavailable. Check the server URL and connection.");

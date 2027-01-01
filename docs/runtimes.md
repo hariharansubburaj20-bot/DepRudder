@@ -1,6 +1,6 @@
 # Services across runtimes
 
-The runtime manifest is an opt-in alpha feature. Build the current checkout. The published v0.5.0 binaries predate this feature. Start with the [native orders example](../examples/native/deprudder.yaml) and JDK 21 on PATH.
+The optional runtime manifest is supported by v0.6.0 on Windows and Linux x64. The published v0.5.0 binaries predate this feature. Start with the [native orders example](../examples/native/deprudder.yaml) and JDK 21 on PATH.
 
 | Runtime | Operations | Prerequisites |
 |---|---|---|

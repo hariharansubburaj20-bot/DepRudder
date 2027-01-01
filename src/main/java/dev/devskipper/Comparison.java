@@ -43,12 +43,10 @@ final class Comparison {
                 .followRedirects(HttpClient.Redirect.NEVER).build()) {
             var req=HttpRequest.newBuilder(url).GET().timeout(Duration.ofSeconds(20))
                     .header("Authorization","Bearer "+token).build();
-            var response=http.send(req,HttpResponse.BodyHandlers.ofInputStream());
-            try(var in=response.body()) {
-                if (response.statusCode()!=200)
-                    throw new Problem("Baseline unavailable (HTTP "+response.statusCode()+"). Check the pin, key and workspace access.");
-                return parse(in.readNBytes(MAX+1));
-            }
+            var response=CloudResponse.read(http,req,MAX);
+            if (response.status()!=200)
+                throw new Problem("Baseline unavailable (HTTP "+response.status()+"). Check the pin, key and workspace access.");
+            return parse(response.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw new Problem("Comparison interrupted.");
         } catch (IOException e) { throw new Problem("Could not read the team baseline. Check the server URL and connection."); }
@@ -57,7 +55,8 @@ final class Comparison {
     static CloudSync.Capture parse(byte[] input) {
         try {
             if (input.length>MAX) throw invalid();
-            var root=JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(input);
+            var root=JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                    DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(input);
             if (root==null || !root.isObject() || !root.path("services").isArray() ||
                     root.path("services").isEmpty() || root.path("services").size()>120) throw invalid();
             var versions=new LinkedHashMap<String,String>();
