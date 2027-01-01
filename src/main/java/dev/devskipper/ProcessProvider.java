@@ -29,12 +29,16 @@ record ProcessProvider(Path root, boolean force) implements RuntimeProvider.Mana
         if (offline) return;
         var current = status(s);
         if (current.state().equals("unknown")) throw new Problem(current.detail());
-        if (!current.managed()) for (int port : s.ports()) {
-            try (ServerSocket socket = new ServerSocket()) {
-                socket.setReuseAddress(false);
-                socket.bind(new InetSocketAddress(port));
-            } catch (IOException e) { throw new Problem("TCP port " + port + " is occupied or unavailable."); }
-        }
+        if (!current.managed()) for (int port : s.ports()) checkPort(port);
+    }
+
+    static void checkPort(int port) {
+        try (ServerSocket socket = new ServerSocket()) {
+            // A stopped Linux HTTP server can leave accepted sockets in TIME_WAIT.
+            // Permit normal address reuse on Linux only. Do not enable SO_REUSEPORT.
+            socket.setReuseAddress("Linux".equals(System.getProperty("os.name")));
+            socket.bind(new InetSocketAddress(port));
+        } catch (IOException e) { throw new Problem("TCP port " + port + " is occupied or unavailable."); }
     }
 
     public void start(Service s, int seconds, boolean restart) throws IOException {

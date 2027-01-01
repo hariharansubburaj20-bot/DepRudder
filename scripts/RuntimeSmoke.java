@@ -222,12 +222,17 @@ public class RuntimeSmoke {
             cli(true, "up", "app", "--trust");
             String before = cli(true, "logs", "app", "--tail", "1");
             check(before.contains("Ready app"), "No original service identity");
-            Process start = launcher("up", "web", "--trust").redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Path launchLog = work.resolve("interrupted-up.log");
+            Process start = launcher("up", "web", "--trust").redirectErrorStream(true)
+                    .redirectOutput(launchLog.toFile()).start();
             try {
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
                 while (start.isAlive() && !reachable(web) && System.nanoTime() < end) Thread.sleep(100);
-                check(reachable(web) && start.isAlive(), "Expected a partially started web service");
+                if (!reachable(web) || !start.isAlive()) {
+                    String output = Files.readString(launchLog);
+                    check(!output.contains(CANARY), "Unexpected secret in startup log");
+                    throw new AssertionError("Expected a partially started web service. " + output);
+                }
                 check(cli(false, "down", "web", "--trust").contains("Another DepRudder command"),
                         "Concurrent release did not respect the project lock");
                 check(start.isAlive(), "Expected launcher to still be waiting");

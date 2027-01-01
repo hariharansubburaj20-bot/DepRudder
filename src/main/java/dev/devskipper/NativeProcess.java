@@ -193,7 +193,18 @@ final class NativeProcess {
         Path tmp = Files.createTempFile(target.getParent(), "update", ".tmp");
         try {
             Files.writeString(tmp, text, WRITE, NOFOLLOW_LINKS);
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            // On Windows a reader can briefly deny replacement while we commit the exit code.
+            // Retain the lock and the complete previous record until the atomic move succeeds.
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    break;
+                } catch (AccessDeniedException blocked) {
+                    if (!NativeCommand.WINDOWS || attempt >= 12 || !Files.isRegularFile(target, NOFOLLOW_LINKS))
+                        throw blocked;
+                    pause();
+                }
+            }
         } finally {
             Files.deleteIfExists(tmp);
         }

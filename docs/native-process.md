@@ -2,6 +2,8 @@
 
 Use `runtime: process` for a foreground application you can start and stop under your own OS account. Use `external` for an existing server, a Windows service, a systemd unit or a process someone else owns.
 
+On Linux, a service that supports address reuse can restart while connections from its previous run are still closing. A live listener still fails the TCP preflight. Applications that disable address reuse can still report a bind error until the OS releases the port. Windows keeps exclusive preflight behavior.
+
 ## First run
 
 For an existing Java service that answers `GET /health` on port 8080, put this in the checkout's `deprudder.yaml`. Replace the JAR path and endpoint with the ones used by your app. Set `LOCAL_DB_PASSWORD` in your local environment before startup.

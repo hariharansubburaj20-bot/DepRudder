@@ -37,6 +37,24 @@ class NativeProcessTest {
         fail("Missing fixture output " + marker + " from " + logs());
     }
 
+    @Test void portCheckRejectsLiveListenersAndAllowsLinuxHttpRebind() throws Exception {
+        int port;
+        try (var listener = new java.net.ServerSocket()) {
+            var loopback = java.net.InetAddress.getByName("127.0.0.1");
+            listener.setReuseAddress("Linux".equals(System.getProperty("os.name")));
+            listener.bind(new java.net.InetSocketAddress(loopback, 0));
+            port = listener.getLocalPort();
+            assertThrows(Problem.class, () -> ProcessProvider.checkPort(port));
+            try (var client = new java.net.Socket(loopback, port)) {
+                client.setSoTimeout(2000);
+                // The server closes first, leaving the local endpoint in TIME_WAIT.
+                try (var accepted = listener.accept()) { accepted.shutdownOutput(); }
+                assertEquals(-1, client.getInputStream().read());
+            }
+        }
+        if ("Linux".equals(System.getProperty("os.name"))) ProcessProvider.checkPort(port);
+    }
+
     @Test void launchesOnceWithExactArgsAndPrivateEnvironmentAndStopsOnEof() throws Exception {
         String secret = "fake-secret[1].*";
         assertEquals("stopped", NativeProcess.status(state()).state());
@@ -88,6 +106,32 @@ class NativeProcessTest {
             NativeProcess.stop(state(), 2, false);
         } finally {
             NativeProcess.stop(state(), 0, true);
+        }
+    }
+
+    @Test void exitRecordSurvivesAReaderTemporarilyHoldingThePreviousState() throws Exception {
+        Path dir = Files.createDirectory(state());
+        var id = UUID.randomUUID();
+        new NativeProcess.Run(id, 123, 456, "running", -1).save(dir);
+        var exit = new NativeProcess.Run(id, 123, 456, "exited", 7);
+        var options = new HashSet<OpenOption>();
+        options.add(StandardOpenOption.READ);
+        if (NativeCommand.WINDOWS) options.add(com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE);
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            java.util.concurrent.Future<?> write;
+            try (var reader = Files.newByteChannel(dir.resolve("state"), options)) {
+                var started = new java.util.concurrent.CountDownLatch(1);
+                write = executor.submit(() -> {
+                    started.countDown();
+                    exit.save(dir);
+                    return null;
+                });
+                assertTrue(started.await(3, java.util.concurrent.TimeUnit.SECONDS));
+                Thread.sleep(150);
+                assertTrue(reader.size() > 0);
+            }
+            write.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(exit, NativeProcess.Run.read(dir));
         }
     }
 

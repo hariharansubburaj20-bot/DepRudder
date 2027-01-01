@@ -5,6 +5,8 @@
 ## 0.6.0-preview.3 - 2027-01-01
 
 - Fix an interrupted startup race. The native supervisor now holds the service lock before receiving a runnable command. Releasing one workflow keeps services used by another workflow running.
+- Retain the exit code when a Windows reader briefly blocks replacement of the process state file. The supervisor retries the atomic write while it still owns the service lock.
+- Allow immediate Linux restarts when connections to a stopped HTTP service remain in TIME_WAIT. A live listener still blocks startup.
 - Apply the 256-service dependency chain limit consistently, including graphs that declare shared prerequisites first. The local manifest limit remains 512 services.
 - Exercise offline installs, side-by-side Windows upgrades and rollback from the preview to v0.5.0. Run `down` for active workflows before switching versions. Stable installer defaults are unchanged.
 - Verify the GitHub build attestation for each download using the [release guide](https://github.com/hariharansubburaj20-bot/DepRudder/blob/v0.6.0-preview.3/RELEASING.md). The Windows executable does not carry an Authenticode publisher signature.
