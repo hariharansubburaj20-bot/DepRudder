@@ -15,19 +15,21 @@ These results cover the local CLI and its optional workspace client. The [tag wo
 | Authorization | PASS | Untrusted startup and shutdown refused. Shared and external dependencies retain their owner. |
 | Tenant isolation | NOT APPLICABLE | No multi-tenant server in this package. Run as an ordinary local user and protect its home directory. |
 | Data integrity | PASS | Atomic process records, invalid acknowledgements, stale heartbeats, interrupted startup and ownership recovery are exercised. |
-| Security vulnerabilities | UNVERIFIED | The candidate creates a CycloneDX inventory. The Linux CI scan blocks high and critical findings before packaging. Recheck the scan on the exact tag. |
+| Security vulnerabilities | PASS | The [v0.6.0 tag run](https://github.com/hariharansubburaj20-bot/DepRudder/actions/runs/53174010221) passed the high and critical vulnerability gate on its CycloneDX inventory. This is a point-in-time scan. |
 | Privacy | PASS | Metadata tests exclude credentials, environment contents, host paths, private images and health commands. Sync is explicit. |
 | Error handling | PASS | Loopback tests cover oversized, stalled, duplicate and trailing responses, malformed IDs and unsupported servers. |
 | Reliability | PASS | RuntimeSmoke verifies restart, dependency sharing, interruptions, rejection paths and cleanup. |
 | Scalability | PASS | Tested stopped service graphs to 512 nodes. Deeper chains than 256 and oversized manifests are refused. Workspace snapshots have a separate 120-service ceiling. |
 | Performance | PASS | 40 cold commands returned complete results. See the bounded measurement below. |
-| Critical tests | PASS | 64 Windows tests passed. The two Docker integration tests run on Linux CI with the engine enabled. Publishing tests exercise interruptions and digest refusal. |
+| Critical tests | PASS | 64 Windows tests passed. All 67 Linux tests passed with Docker enabled. Publishing tests exercise interruptions and digest refusal. |
 | Accessibility | PASS | Keyboard commands, line-oriented text, JSON and explicit status names work without interpreting color. OS screen reader behavior remains unverified. |
 | Observability | PASS | Status, diagnostics, log tails and nonzero failure exits exercised against live local services. |
 | Reproducible installation | PASS | Built from the Maven wrapper and packaged with jpackage. Verified both command names and an offline plan. No byte-for-byte reproducibility claim. |
 | Backup and recovery | PASS | Interrupted starts and retained dependency recovery tested. Keep manifests in version control and back up service data separately. Runtime records are machine-specific. |
 | Rollback | PASS | Installed v0.5.0, upgraded side by side, removed the new installation and verified the earlier command again. Stop owned services before switching. |
 | Documentation | PASS | [Quick start](../README.md), [release procedure](../RELEASING.md) and [changelog](../CHANGELOG.md) cover both installations and compatibility. |
+
+The first Windows job saw the suggested port become unavailable before the test could claim it. The unchanged tag passed on rerun. The follow-up test fixture on main binds loopback below the default ephemeral range. It still verifies refusal after a port is taken and successful application after the listener closes. The release binaries are unchanged.
 
 ## Cold command measurements
 

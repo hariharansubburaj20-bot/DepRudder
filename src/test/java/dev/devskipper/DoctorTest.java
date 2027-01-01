@@ -3,6 +3,8 @@ package dev.devskipper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.io.*;
+import java.net.BindException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.*;
 import java.util.*;
@@ -136,10 +138,25 @@ class DoctorTest {
         assertEquals(1,report.checks().stream().filter(c->c.severity().equals("error")).count());
     }
 
+    // The suggestion follows the busy port. Starting with port zero puts the suggestion
+    // in the OS ephemeral pool, where an unrelated outbound connection can take it.
+    private static ServerSocket busyLoopbackPort(InetAddress address) throws IOException {
+        int first=java.util.concurrent.ThreadLocalRandom.current().nextInt(20000,29000);
+        for (int port=first;port<first+32;port++) {
+            try {
+                return new ServerSocket(port,1,address);
+            } catch (BindException occupied) {
+                // Try another fixture port before starting the actual check.
+            }
+        }
+        throw new BindException("No loopback port available for the diagnostic fixture");
+    }
+
     @Test void hostProbeRechecksAvailablePortBeforeSaving() throws Exception {
-        try (var socket=new ServerSocket(0)) {
+        var address=InetAddress.getByName("127.0.0.1");
+        try (var socket=busyLoopbackPort(address)) {
             int busy=socket.getLocalPort();
-            var file=write("services: {cache: {image: redis, ports: ['${CACHE_PORT:-"+busy+"}:6379']}}");
+            var file=write("services: {cache: {image: redis, ports: ['127.0.0.1:${CACHE_PORT:-"+busy+"}:6379']}}");
             var model=ComposeReader.offline(file,null,Map.of());
             var d=new Doctor();
             var plan=new FixPlan(file,YamlDocument.read(file.path()),Map.of());
@@ -150,7 +167,7 @@ class DoctorTest {
             assertNotEquals(busy,proposed);
             var port=model.service("cache").ports().getFirst();
             assertTrue(Ports.available(port,proposed));
-            try(var taken=new ServerSocket(proposed)) {
+            try(var taken=new ServerSocket(proposed,1,address)) {
                 assertThrows(Problem.class,()->result.apply(()->true));
                 assertFalse(Files.exists(dir.resolve(".env")));
             }
